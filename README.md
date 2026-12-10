@@ -1,5 +1,7 @@
 # PeerMock
 
+[English](README.en.md) | 中文
+
 PeerMock 是仅向现有求职社区开放的双向模拟面试网站。成员通过邮箱验证码和社区邀请码提交 LinkedIn 职业资料。管理员核对工作经历后，成员可以发布和认领 Coding、System Design 和 Behavioral 时段。
 
 ## 本地启动
