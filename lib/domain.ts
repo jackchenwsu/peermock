@@ -1,0 +1,74 @@
+export const kinds = ['Coding', 'System Design', 'Behavioral'] as const
+export type Kind = (typeof kinds)[number]
+
+export class InputError extends Error {}
+
+export function text(form: FormData, name: string, label: string, max: number, min = 1) {
+  const value = form.get(name)
+  const clean = typeof value === 'string' ? value.trim() : ''
+  const length = Array.from(clean).length
+  if (length < min || length > max) throw new InputError(`${label} must be between ${min} and ${max} characters.`)
+  return clean
+}
+
+export function id(form: FormData, name = 'id') {
+  const value = form.get(name)
+  if (typeof value !== 'string' || !isId(value)) throw new InputError('Record not found.')
+  return value
+}
+
+export function isId(value: string) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+}
+
+export function linkedin(value: string) {
+  const invalid = () => new InputError('Enter a valid LinkedIn profile URL, such as https://www.linkedin.com/in/your-name.')
+  let url: URL
+  try {
+    url = new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`)
+  } catch {
+    throw invalid()
+  }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.port ||
+      !/^(?:[a-z]{2,3}\.|www\.)?linkedin\.com$/i.test(url.hostname)) throw invalid()
+  let slug: string
+  try {
+    slug = decodeURIComponent(/^\/in\/([^/]+)\/?$/i.exec(url.pathname)?.[1] ?? '')
+  } catch {
+    throw invalid()
+  }
+  if (!/^[\p{L}\p{N}\p{M}_-]{1,150}$/u.test(slug)) throw invalid()
+  return `https://www.linkedin.com/in/${encodeURIComponent(slug.normalize('NFC').toLowerCase())}`
+}
+
+export function meetingUrl(value: string) {
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    throw new InputError('Enter a valid HTTPS meeting link.')
+  }
+  if (url.protocol !== 'https:' || url.username || url.password || !url.hostname.includes('.')) {
+    throw new InputError('Enter a valid HTTPS meeting link.')
+  }
+  return url.href
+}
+
+export function calendarEvent(id: string, kind: Kind, startsAt: Date, origin: string) {
+  const stamp = (date: Date) => date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
+  return [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//PeerMock//Mock Interview//EN',
+    'BEGIN:VEVENT', `UID:${id}@peermock`, `DTSTAMP:${stamp(new Date())}`,
+    `DTSTART:${stamp(startsAt)}`, `DTEND:${stamp(new Date(startsAt.getTime() + 3600000))}`,
+    `SUMMARY:PeerMock - ${kind}`, `URL:${origin}/mock/${id}`,
+    'END:VEVENT', 'END:VCALENDAR', '',
+  ].join('\r\n')
+}
+
+export function localStart(value: string) {
+  const instant = new Date(value)
+  if (Number.isNaN(instant.valueOf())) return ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const wallTime = `${instant.getFullYear()}-${pad(instant.getMonth() + 1)}-${pad(instant.getDate())}T${pad(instant.getHours())}:${pad(instant.getMinutes())}`
+  return value === wallTime ? instant.toISOString() : ''
+}

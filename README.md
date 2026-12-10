@@ -1,0 +1,47 @@
+# PeerMock
+
+PeerMock 是仅向现有求职社区开放的双向模拟面试网站。成员通过邮箱验证码和社区邀请码提交 LinkedIn 职业资料。管理员核对工作经历后，成员可以发布和认领 Coding、System Design 和 Behavioral 时段。
+
+## 本地启动
+
+```sh
+npm ci
+npm run dev
+```
+
+浏览器访问 `http://localhost:3000`。首页和注册界面可以直接预览。启用登录、数据库和邮件时，复制 `.env.example` 为 `.env.local`，按下面的步骤配置。
+
+## 配置与部署
+
+1. 在独立 Supabase 项目的 SQL Editor 或迁移流程按文件名顺序执行 [数据库迁移](supabase/migrations)。为迁移创建的 `peermock_app` 角色设置随机密码后启用登录。应用通过专用角色访问私有 schema。保持该 schema 在 Supabase Data API 的 exposed schemas 列表之外。
+2. 在项目 Connect 面板选择 Transaction pooler。用 `peermock_app.<项目 ID>` 和该角色密码构造 `DATABASE_URL`，密码中的 URI 特殊字符需要百分号编码。从 Database → Settings 下载 Supabase CA 证书，把证书 PEM 内容做 Base64 编码后设为 `DATABASE_CA_CERT`。生产数据库连接会验证 TLS 证书链和 pooler 主机名。把公开项目 URL 和 publishable key 填入对应环境变量。[Supabase 连接指南](https://supabase.com/docs/guides/database/connecting-to-postgres) · [SSL 证书说明](https://supabase.com/docs/guides/platform/ssl-enforcement)
+3. 在 Supabase 开启 Email provider 和注册。将 **Confirm signup** 和 **Magic Link** 两种邮件模板都改成仓库中的验证码模板，设置 OTP 有效期为 600 秒，发送间隔为 60 秒。配置 Resend Custom SMTP，发件地址用 `hello@notify.peermock.com`。预约邮件使用同一发件地址，通过 `RESEND_API_KEY` 和 `MAIL_FROM` 配置。验证码和预约通知是两条独立链路。[验证码模板](supabase/templates/otp.html) · [邮箱验证码](https://supabase.com/docs/guides/auth/auth-email-passwordless) · [自定义 SMTP](https://supabase.com/docs/guides/auth/auth-smtp)
+4. 在 Supabase Authentication → Users 创建并确认首位审核员的邮箱。核对审核员自己的职业资料后，通过 SQL Editor 创建其应用记录，替换以下占位值。此步骤只用于首位受信任的管理员。
+
+   ```sql
+   insert into peermock.members
+     (id, admin, nickname, approved_at, linkedin, company, title)
+   select id, true, '社区管理员', now(), 'https://www.linkedin.com/in/your-profile', 'Your Company', 'Your Title'
+   from auth.users
+   where email = 'admin@example.com' and email_confirmed_at is not null;
+   ```
+
+5. 使用 Vercel 部署 Next.js 项目并绑定 `peermock.com`。将 `APP_URL` 设为 `https://peermock.com`，设置随机的 `CRON_SECRET` 与其他环境变量。
+6. 网站可访问后，在 Supabase Vault 添加 `peermock_app_url` 和 `peermock_cron_secret`，分别填写正式网站地址和与 Vercel 一致的密钥。在 SQL Editor 执行通知调度脚本，再通过 Cron 历史和 HTTP 响应确认任务每五分钟调用一次 `/api/cron` 并返回 200。[通知调度脚本](supabase/ops/schedule-notifications.sql) · [Supabase Cron](https://supabase.com/docs/guides/cron)
+7. 管理员用邮箱验证码登录，通过「管理」生成首个邀请码。复制邀请码后在社区内分享。先邀请 30–50 人试点，准备 10–15 个时段，在管理页观察审核耗时、时段认领率和双方确认完成率。
+
+开发阶段可手动触发通知任务。请求必须携带与部署配置相同的密钥。
+
+```sh
+curl --fail -H "Authorization: Bearer ${PEERMOCK_LOCAL_CRON_SECRET}" http://localhost:3000/api/cron
+```
+
+## 验证
+
+```sh
+npm run typecheck
+npm test
+npm run build
+```
+
+数据库集成测试需要一个可丢弃的 PostgreSQL 测试库。准备 Supabase 测试库，或在空 PostgreSQL 测试库创建 `anon`、`authenticated` 角色及 `auth.users(id uuid primary key, email text)`，然后执行所有数据库迁移后，设置应用角色密码并启用登录。运行测试时将 `PEERMOCK_TEST_ADMIN_URL` 指向该测试库的管理连接，将 `DATABASE_URL` 指向同库的 `peermock_app` 连接。测试会插入测试数据。没有设置测试管理连接时仅运行纯函数测试。

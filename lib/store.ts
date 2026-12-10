@@ -1,0 +1,320 @@
+import type { PoolClient } from 'pg'
+import { db, transaction } from './db'
+import { InputError, type Kind } from './domain'
+
+export type Member = {
+  id: string
+  admin: boolean
+  suspended: boolean
+  nickname: string
+  preferences: Kind[]
+  approved_at: Date | null
+  linkedin: string | null
+  company: string | null
+  title: string | null
+}
+export type Application = {
+  id: string
+  member_id: string
+  nickname: string
+  linkedin: string
+  company: string
+  title: string
+  status: 'pending' | 'changes' | 'approved'
+  submitted_at: Date
+  reason: string | null
+}
+export type Slot = {
+  id: string
+  host_id: string
+  nickname: string
+  kind: Kind
+  topic: string
+  starts_at: Date
+}
+export type Booking = Slot & {
+  booking_id: string | null
+  canceled_at: Date | null
+  withdrawn_at: Date | null
+  partner: string | null
+}
+export type Detail = Pick<Booking, 'id' | 'host_id' | 'kind' | 'topic' | 'starts_at' | 'booking_id' | 'partner'> & {
+  company: string
+  title: string
+  approved_at: Date
+  meeting_url: string
+  outcome: string | null
+  note: string | null
+  partner_outcome: string | null
+  partner_note: string | null
+}
+
+export async function member(actor: string, client: PoolClient | ReturnType<typeof db> = db()) {
+  return (await client.query<Member>('select * from peermock.members where id=$1', [actor])).rows[0]
+}
+
+export async function requireMember(actor: string, client?: PoolClient, admin = false) {
+  const current = await member(actor, client)
+  if (!current?.approved_at || current.suspended || (admin && !current.admin)) {
+    throw new InputError('You don’t have permission to perform this action.')
+  }
+  return current
+}
+
+export async function latestApplication(actor: string) {
+  return (await db().query<Application>(`
+    select * from peermock.applications where member_id=$1 order by submitted_at desc, id limit 1
+  `, [actor])).rows[0]
+}
+
+export async function submitApplication(actor: string, profile: {
+  nickname: string; preferences: Kind[]; linkedin: string; company: string; title: string; digest?: string
+}) {
+  await transaction(async (client) => {
+    const current = await member(actor, client)
+    if (current?.suspended) throw new InputError('This member account is suspended.')
+    if (!current) {
+      const invite = await client.query('select 1 from peermock.invite where digest=$1', [profile.digest])
+      if (!invite.rowCount) throw new InputError('That invite code is invalid or has been rotated. Enter the current code.')
+    }
+    const pending = await client.query('select 1 from peermock.applications where member_id=$1 and status=\'pending\'', [actor])
+    if (pending.rowCount) throw new InputError('You already have an application under review.')
+    const taken = await client.query(`
+      select 1 from peermock.members where linkedin=$1 and id<>$2
+      union all
+      select 1 from peermock.applications where linkedin=$1 and member_id<>$2 and status='pending'
+    `, [profile.linkedin, actor])
+    if (taken.rowCount) throw new InputError('That profile cannot be linked. Contact a community admin for help.')
+    await client.query(`
+      insert into peermock.members (id,nickname,preferences) values ($1,$2,$3)
+      on conflict (id) do update set nickname=excluded.nickname, preferences=excluded.preferences
+    `, [actor, profile.nickname, profile.preferences])
+    if (current?.linkedin === profile.linkedin && current.company === profile.company && current.title === profile.title) return
+    await client.query(`
+      insert into peermock.applications (member_id,linkedin,company,title) values ($1,$2,$3,$4)
+    `, [actor, profile.linkedin, profile.company, profile.title])
+  })
+}
+
+export async function review(actor: string, applicationId: string, approve: boolean, reason: string) {
+  await transaction(async (client) => {
+    await requireMember(actor, client, true)
+    const { rows: [item] } = await client.query<Application>(`
+      select a.* from peermock.applications a join peermock.members m on m.id=a.member_id
+      where a.id=$1 and a.status='pending' and not m.suspended
+    `, [applicationId])
+    if (!item) throw new InputError('This application has already been handled or the account is suspended.')
+    if (approve) {
+      await client.query(`
+        update peermock.members set linkedin=$2, company=$3, title=$4, approved_at=now() where id=$1
+      `, [item.member_id, item.linkedin, item.company, item.title])
+    }
+    const status = approve ? 'approved' : 'changes'
+    await client.query(`
+      update peermock.applications set status=$2, reviewed_by=$3, reviewed_at=now(), reason=$4 where id=$1
+    `, [applicationId, status, actor, reason || null])
+    await enqueue(client, [item.member_id], applicationId, status)
+  })
+}
+
+export async function openSlots(actor: string, filters: Kind[]) {
+  await requireMember(actor)
+  return (await db().query<Slot>(`
+    select s.id,s.host_id,s.kind,s.topic,s.starts_at,m.nickname from peermock.slots s
+    join peermock.members m on m.id=s.host_id
+    where not m.suspended and s.withdrawn_at is null and s.starts_at>clock_timestamp()
+      and (cardinality($1::text[])=0 or s.kind=any($1))
+      and not exists (select 1 from peermock.bookings b where b.slot_id=s.id and b.canceled_at is null)
+    order by s.starts_at limit 100
+  `, [filters])).rows
+}
+
+async function checkAvailability(client: PoolClient, actor: string, startsAt: Date) {
+  const result = await client.query(`
+    select 1 from peermock.slots s
+    where s.withdrawn_at is null and s.starts_at < $2::timestamptz + interval '1 hour'
+      and s.starts_at > $2::timestamptz - interval '1 hour'
+      and (s.host_id=$1 or exists (
+        select 1 from peermock.bookings b where b.slot_id=s.id and b.guest_id=$1 and b.canceled_at is null
+      )) limit 1
+  `, [actor, startsAt])
+  if (result.rowCount) throw new InputError('You already have a session or booking at this time.')
+}
+
+export async function publish(actor: string, slot: {kind: Kind; startsAt: Date; topic: string; meeting: string}) {
+  await transaction(async (client) => {
+    await requireMember(actor, client)
+    if (slot.startsAt.getTime() <= Date.now()) throw new InputError('Choose a future time.')
+    await checkAvailability(client, actor, slot.startsAt)
+    await client.query(`
+      insert into peermock.slots (host_id,kind,starts_at,topic,meeting_url) values ($1,$2,$3,$4,$5)
+    `, [actor, slot.kind, slot.startsAt, slot.topic, slot.meeting])
+  })
+}
+
+async function enqueue(client: PoolClient, recipients: string[], ref: string, kind: string, due?: Date) {
+  await client.query(`
+    insert into peermock.notifications (member_id,ref_id,kind,due_at)
+    select unnest($1::uuid[]), $2, $3, coalesce($4,now()) on conflict do nothing
+  `, [recipients, ref, kind, due])
+}
+
+export async function claim(actor: string, slotId: string) {
+  return transaction(async (client) => {
+    await requireMember(actor, client)
+    const { rows: [slot] } = await client.query<Slot & { booking_id: string | null; guest_id: string | null }>(`
+      select s.id,s.host_id,s.starts_at,b.id as booking_id,b.guest_id from peermock.slots s
+      join peermock.members m on m.id=s.host_id
+      left join peermock.bookings b on b.slot_id=s.id and b.canceled_at is null
+      where s.id=$1 and s.withdrawn_at is null and s.starts_at>clock_timestamp() and not m.suspended
+    `, [slotId])
+    if (slot?.booking_id && slot.guest_id === actor) return slot.booking_id
+    if (!slot || slot.booking_id) throw new InputError('This session is no longer available.')
+    if (slot.host_id === actor) throw new InputError('You can’t book your own session.')
+    await checkAvailability(client, actor, slot.starts_at)
+    const { rows: [booking] } = await client.query<{id: string}>(`
+      insert into peermock.bookings (slot_id, guest_id) values ($1,$2) returning id
+    `, [slotId, actor])
+    const participants = [actor, slot.host_id]
+    await enqueue(client, participants, booking.id, 'confirmed')
+    const reminder = new Date(slot.starts_at.getTime() - 3600000)
+    if (reminder.getTime() > Date.now()) await enqueue(client, participants, booking.id, 'reminder', reminder)
+    return booking.id
+  })
+}
+
+async function cancelBooking(client: PoolClient, bookingId: string, host: string, guest: string) {
+  await client.query('update peermock.bookings set canceled_at=now() where id=$1', [bookingId])
+  await enqueue(client, [host, guest], bookingId, 'canceled')
+}
+
+export async function cancel(actor: string, slotId: string, bookingId: string | null, asAdmin = false) {
+  await transaction(async (client) => {
+    await requireMember(actor, client, asAdmin)
+    const { rows: [slot] } = await client.query<Slot & { booking_id: string | null; guest_id: string | null }>(`
+      select s.id,s.host_id,b.id as booking_id,b.guest_id from peermock.slots s
+      left join peermock.bookings b on b.slot_id=s.id and b.canceled_at is null
+      where s.id=$1 and s.withdrawn_at is null and s.starts_at>clock_timestamp()
+    `, [slotId])
+    if (!slot || (!asAdmin && slot.host_id !== actor && (slot.guest_id !== actor || slot.booking_id !== bookingId))) {
+      throw new InputError('This session has started, was canceled, or doesn’t belong to you.')
+    }
+    if (asAdmin || slot.host_id === actor) {
+      await client.query('update peermock.slots set withdrawn_at=now() where id=$1', [slotId])
+    }
+    if (slot.booking_id && slot.guest_id) await cancelBooking(client, slot.booking_id, slot.host_id, slot.guest_id)
+  })
+}
+
+export async function myBookings(actor: string) {
+  await requireMember(actor)
+  return (await db().query<Booking>(`
+    select s.id,s.host_id,s.kind,s.topic,s.starts_at,s.withdrawn_at,b.id as booking_id,b.canceled_at,g.nickname as partner
+    from peermock.slots s
+    left join peermock.bookings b on b.slot_id=s.id and b.canceled_at is null
+    left join peermock.members g on g.id=b.guest_id
+    where s.host_id=$1
+    union all
+    select s.id,s.host_id,s.kind,s.topic,s.starts_at,s.withdrawn_at,b.id,b.canceled_at,h.nickname
+    from peermock.bookings b join peermock.slots s on s.id=b.slot_id join peermock.members h on h.id=s.host_id
+    where b.guest_id=$1
+    order by starts_at desc limit 100
+  `, [actor])).rows
+}
+
+export async function bookingDetail(actor: string, bookingId: string) {
+  return (await db().query<Detail>(`
+    select s.id,s.host_id,s.kind,s.topic,s.starts_at,s.meeting_url,b.id as booking_id,
+      p.nickname as partner,p.company,p.title,p.approved_at,
+      f.outcome,f.note,pf.outcome as partner_outcome,pf.note as partner_note
+    from peermock.bookings b
+    join peermock.slots s on s.id=b.slot_id
+    join peermock.members a on a.id=$1 and a.approved_at is not null and not a.suspended
+    join peermock.members p on p.id=case when s.host_id=$1 then b.guest_id else s.host_id end
+    left join peermock.feedback f on f.booking_id=b.id and f.author_id=$1
+    left join peermock.feedback pf on pf.booking_id=b.id and pf.author_id=p.id
+    where b.id=$2 and (s.host_id=$1 or b.guest_id=$1) and b.canceled_at is null and s.withdrawn_at is null
+  `, [actor, bookingId])).rows[0]
+}
+
+export async function respond(actor: string, bookingId: string, response: {reason: string} | {outcome: string; note: string}) {
+  await transaction(async (client) => {
+    await requireMember(actor, client)
+    const { rows: [booking] } = await client.query<{ partner: string; ended: boolean }>(`
+      select case when s.host_id=$1 then b.guest_id else s.host_id end as partner,
+        s.starts_at+interval '1 hour'<=now() as ended
+      from peermock.bookings b join peermock.slots s on s.id=b.slot_id
+      where b.id=$2 and (s.host_id=$1 or b.guest_id=$1) and b.canceled_at is null and s.withdrawn_at is null
+    `, [actor, bookingId])
+    if (!booking) throw new InputError('This booking is no longer available.')
+    if ('reason' in response) {
+      await client.query(`
+        insert into peermock.reports (booking_id,reporter_id,subject_id,reason) values ($1,$2,$3,$4)
+        on conflict (booking_id,reporter_id) do nothing
+      `, [bookingId, actor, booking.partner, response.reason])
+      return
+    }
+    if (!booking.ended) throw new InputError('You can leave feedback after the session ends.')
+    await client.query(`
+      insert into peermock.feedback (booking_id,author_id,outcome,note) values ($1,$2,$3,$4)
+      on conflict (booking_id,author_id) do update set outcome=excluded.outcome,note=excluded.note
+    `, [bookingId, actor, response.outcome, response.note])
+  })
+}
+
+export async function suspend(actor: string, subject: string) {
+  await transaction(async (client) => {
+    await requireMember(actor, client, true)
+    const target = await member(subject, client)
+    if (!target || target.admin) throw new InputError('This account cannot be suspended.')
+    await client.query('update peermock.members set suspended=true where id=$1', [subject])
+    const { rows } = await client.query<{id: string; host_id: string; guest_id: string}>(`
+      select b.id,s.host_id,b.guest_id from peermock.bookings b join peermock.slots s on s.id=b.slot_id
+      where s.starts_at>clock_timestamp() and b.canceled_at is null and (s.host_id=$1 or b.guest_id=$1)
+    `, [subject])
+    for (const booking of rows) await cancelBooking(client, booking.id, booking.host_id, booking.guest_id)
+    await client.query(`
+      update peermock.slots set withdrawn_at=now() where host_id=$1 and starts_at>now() and withdrawn_at is null
+    `, [subject])
+  })
+}
+
+export async function adminData(actor: string) {
+  await requireMember(actor, undefined, true)
+  const [applications, reports, slots, metrics] = await Promise.all([
+    db().query<Application>(`
+      select a.*,m.nickname from peermock.applications a join peermock.members m on m.id=a.member_id
+      where a.status='pending' and not m.suspended order by a.submitted_at limit 100
+    `),
+    db().query<{id: string; subject_id: string; reporter: string; subject: string; reason: string}>(`
+      select r.id,r.subject_id,a.nickname as reporter,p.nickname as subject,r.reason from peermock.reports r
+      join peermock.members a on a.id=r.reporter_id join peermock.members p on p.id=r.subject_id
+      where r.resolved_at is null order by r.created_at limit 100
+    `),
+    db().query<Slot>(`
+      select s.id,s.starts_at,s.kind,m.nickname from peermock.slots s join peermock.members m on m.id=s.host_id
+      where s.withdrawn_at is null and s.starts_at>clock_timestamp() order by s.starts_at limit 100
+    `),
+    db().query<Record<string, number>>(`
+      select
+        (select count(*) from peermock.applications where status='pending')::int as pending,
+        (select count(*) from peermock.applications where status='approved')::int as approved,
+        (select count(*) from peermock.applications where status='changes')::int as returned,
+        (select coalesce(round(avg(extract(epoch from reviewed_at-submitted_at)/3600),1),0)
+          from peermock.applications where reviewed_at is not null)::float as review_hours,
+        (select count(*) from peermock.slots)::int as published,
+        (select count(distinct slot_id) from peermock.bookings)::int as claimed,
+        (select count(*) from peermock.bookings b join peermock.slots s on s.id=b.slot_id
+          where b.canceled_at is null and s.starts_at<=now())::int as started,
+        (select count(*) from peermock.bookings b where b.canceled_at is null
+          and (select count(*) from peermock.feedback f where f.booking_id=b.id and f.outcome='completed')=2)::int as completed,
+        (select count(*) from peermock.bookings where canceled_at is not null)::int as canceled,
+        (select count(distinct booking_id) from peermock.feedback where outcome='no_show')::int as no_show,
+        (select count(*) from peermock.bookings b join peermock.slots s on s.id=b.slot_id
+          where b.canceled_at is null and s.starts_at+interval '1 hour'<=now()
+          and (select count(*) from peermock.feedback f where f.booking_id=b.id)<2)::int as missing,
+        (select count(*) from peermock.notifications where failed_at is not null)::int as mail_failed
+    `),
+  ])
+  return { applications: applications.rows, reports: reports.rows, slots: slots.rows, metrics: metrics.rows[0] }
+}

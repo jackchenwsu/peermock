@@ -1,0 +1,130 @@
+import assert from 'node:assert/strict'
+import { createHash, randomUUID } from 'node:crypto'
+import test from 'node:test'
+import { Client } from 'pg'
+import { db } from '../lib/db'
+import * as store from '../lib/store'
+import { GET as sendNotifications } from '../app/api/cron/route'
+
+const adminUrl = process.env.PEERMOCK_TEST_ADMIN_URL
+
+test('membership, schedule transactions, and booking privacy on PostgreSQL', { skip: !adminUrl }, async (t) => {
+  const admin = new Client({connectionString: adminUrl})
+  await admin.connect()
+  t.after(async () => { await db().end(); await admin.end() })
+  const [reviewer, host, first, second, pending, outsider] = Array.from({length: 6}, () => randomUUID())
+  for (const actor of [reviewer, host, first, second, pending, outsider]) {
+    await admin.query('insert into auth.users (id,email) values ($1,$2)', [actor, `${actor}@example.test`])
+  }
+  await admin.query("insert into peermock.members (id,admin,nickname,approved_at) values ($1,true,'Reviewer',now())", [reviewer])
+  const digest = createHash('sha256').update(randomUUID()).digest('hex')
+  await admin.query('insert into peermock.invite (digest) values ($1)', [digest])
+  const profile = (actor: string) => ({
+    nickname: actor.slice(0, 7), linkedin: `https://www.linkedin.com/in/${actor}`,
+    company: 'Example', title: 'Software Engineer', preferences: [], digest,
+  })
+
+  await t.test('invitation, review, and resubmission gate access', async () => {
+    await assert.rejects(store.submitApplication(outsider, {...profile(outsider), digest: 'wrong'}), /邀请码/)
+    for (const actor of [host, first, second, pending]) {
+      await store.submitApplication(actor, profile(actor))
+      const application = await store.latestApplication(actor)
+      await assert.rejects(store.openSlots(actor, []), /会员权限/)
+      if (actor === pending) continue
+      await store.review(reviewer, application.id, true, '')
+    }
+    await assert.rejects(store.submitApplication(outsider, profile(pending)), /无法绑定/)
+    const item = await store.latestApplication(pending)
+    await store.review(reviewer, item.id, false, '请核对公司名称')
+    assert.equal((await store.latestApplication(pending)).status, 'changes')
+    await assert.rejects(store.openSlots(pending, []), /会员权限/)
+    await store.submitApplication(pending, profile(pending))
+    assert.equal((await store.latestApplication(pending)).status, 'pending')
+    await store.submitApplication(host, {...profile(host), title: 'Staff Engineer'})
+    assert.equal((await store.member(host)).title, 'Software Engineer')
+    await assert.rejects(store.adminData(first), /会员权限/)
+  })
+
+  const startsAt = new Date(Date.now() + 3 * 3600000)
+  const slot = {kind: 'Coding' as const, topic: 'Trees', meeting: 'https://meet.example.test/mock', startsAt}
+  let slotId = ''
+  let booked = ''
+  let winner = ''
+  let loser = ''
+
+  await t.test('concurrent claims are exclusive and private', async () => {
+    await store.publish(host, slot)
+    slotId = (await store.openSlots(first, ['Coding']))[0].id
+    await assert.rejects(store.claim(host, slotId), /自己发布/)
+    await assert.rejects(store.claim(pending, slotId), /会员权限/)
+    const claims = await Promise.allSettled([store.claim(first, slotId), store.claim(second, slotId)])
+    assert.equal(claims.filter((result) => result.status === 'fulfilled').length, 1)
+    const result = claims.find((attempt) => attempt.status === 'fulfilled')!
+    booked = result.value
+    winner = claims[0].status === 'fulfilled' ? first : second
+    loser = winner === first ? second : first
+    assert.equal(await store.claim(winner, slotId), booked)
+    assert.equal(await store.bookingDetail(loser, booked), undefined)
+    const details = await store.bookingDetail(winner, booked)
+    assert.equal(details.meeting_url, slot.meeting)
+    assert.equal(details.title, 'Software Engineer')
+    assert.equal('linkedin' in details, false)
+    await assert.rejects(store.publish(winner, slot), /重叠/)
+  })
+
+  await t.test('canceling removes access and lets a new partner claim', async () => {
+    await assert.rejects(store.cancel(loser, slotId, booked), /不属于你/)
+    await store.cancel(winner, slotId, booked)
+    assert.equal(await store.bookingDetail(winner, booked), undefined)
+    assert.equal((await store.openSlots(loser, []))[0].id, slotId)
+    const replacement = await store.claim(loser, slotId)
+    assert.notEqual(replacement, booked)
+    await assert.rejects(store.respond(loser, replacement, {outcome:'completed', note:''}), /结束后/)
+    await store.respond(loser, replacement, {reason:'疑似冒用职业资料'})
+    assert.equal((await store.adminData(reviewer)).reports.length, 1)
+    await store.suspend(reviewer, loser)
+    assert.equal(await store.bookingDetail(host, replacement), undefined)
+    assert.equal((await store.openSlots(winner, []))[0].id, slotId)
+    const jobs = await admin.query("select kind, count(*)::int as count from peermock.notifications where ref_id=$1 group by kind", [booked])
+    assert.deepEqual(Object.fromEntries(jobs.rows.map(({kind, count}) => [kind, count])), {canceled: 2, confirmed: 2, reminder: 2})
+  })
+
+  await t.test('completed sessions accept feedback visible only to the participants', async () => {
+    await store.publish(host, {...slot, startsAt: new Date(Date.now() + 24 * 3600000)})
+    const extra = (await store.openSlots(winner, [])).find(({ id }) => id !== slotId)!
+    const confirmation = await store.claim(winner, extra.id)
+    await admin.query("update peermock.slots set starts_at=now()-interval '2 hours' where id=$1", [extra.id])
+    await store.respond(winner, confirmation, {outcome:'completed', note:'Good complexity explanation.'})
+    await store.respond(host, confirmation, {outcome:'completed', note:'Practice more examples.'})
+    assert.equal((await store.bookingDetail(host, confirmation)).partner_note, 'Good complexity explanation.')
+    assert.equal(await store.bookingDetail(outsider, confirmation), undefined)
+    assert.equal((await store.adminData(reviewer)).metrics.completed, 1)
+  })
+
+  await t.test('notification worker skips canceled reminders and retries with stable keys', async (t) => {
+    process.env.CRON_SECRET = 'test-cron'
+    process.env.RESEND_API_KEY = 'test-mail'
+    process.env.MAIL_FROM = 'PeerMock <sender@example.test>'
+    process.env.APP_URL = 'https://peermock.example.test'
+    const sent: { key: string; subject: string; text: string }[] = []
+    let available = false
+    t.mock.method(globalThis, 'fetch', async (_input: string, init: RequestInit) => {
+      sent.push({ key: new Headers(init.headers).get('Idempotency-Key')!, ...JSON.parse(String(init.body)) })
+      return new Response(null, { status: available ? 200 : 503 })
+    })
+    const request = () => new Request('http://localhost/api/cron', { headers: { authorization: 'Bearer test-cron' } })
+    assert.equal((await sendNotifications(new Request('http://localhost/api/cron'))).status, 401)
+    await admin.query('update peermock.notifications set due_at=now()')
+    assert.equal((await sendNotifications(request())).status, 200)
+    assert.ok(sent.some((message) => message.subject.includes('已取消')))
+    assert.ok(sent.every((message) => !/即将开始|已确认/.test(message.subject)))
+    assert.ok(sent.every((message) => !message.text.includes('meet.example.test')))
+    const firstKeys = sent.map(({key}) => key).sort()
+    assert.equal((await sendNotifications(request())).status, 200)
+    assert.equal(sent.length, firstKeys.length)
+    available = true
+    await admin.query('update peermock.notifications set due_at=now() where done_at is null')
+    await sendNotifications(request())
+    assert.deepEqual(sent.slice(firstKeys.length).map(({key}) => key).sort(), firstKeys)
+  })
+})

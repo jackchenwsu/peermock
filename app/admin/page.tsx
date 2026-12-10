@@ -1,0 +1,77 @@
+import { notFound } from 'next/navigation'
+import { cookies } from 'next/headers'
+import { requireUser } from '@/lib/auth'
+import { adminData, member } from '@/lib/store'
+import { cancelSlot, moderate, reviewApplication, rotateInvite } from '../actions'
+import { LocalTime } from '../local-time'
+import { Frame, Notice, one, type Search } from '../ui'
+
+export default async function Admin({ searchParams }: {searchParams: Search}) {
+  const actor = await requireUser()
+  const current = await member(actor.id)
+  if (!current?.admin || !current.approved_at || current.suspended) notFound()
+  const [{ applications, reports, slots, metrics }, query, jar] = await Promise.all([adminData(actor.id), searchParams, cookies()])
+  const prefix = `${actor.id}:`
+  const invite = jar.get('pm_new_invite')?.value
+  const rate = (number: number, total: number) => total ? `${Math.round(number / total * 100)}%` : 'N/A'
+  return <Frame signedIn member admin>
+    <h1>Community admin</h1><Notice error={one(query.error)} done={one(query.done)} />
+    <section className="panel section-gap">
+      <h2>Community invite code</h2><p>Rotating the code invalidates the previous one. New applicants will need the latest code.</p>
+      {invite?.startsWith(prefix) && <p className="notice">Copy and share this code with your community: <strong>{invite.slice(prefix.length)}</strong></p>}
+      <form action={rotateInvite}><button className="secondary">Generate and rotate invite code</button></form>
+    </section>
+    <section className="section-gap">
+      <h2>Pilot metrics</h2>
+      <div className="metrics">
+        <div><strong>{metrics.pending}</strong>Pending applications</div>
+        <div><strong>{rate(metrics.approved, metrics.approved + metrics.returned)}</strong>Approval rate</div>
+        <div><strong>{metrics.review_hours} hours</strong>Average review time</div>
+        <div><strong>{rate(metrics.claimed, metrics.published)}</strong>Session booking rate</div>
+        <div><strong>{metrics.started}</strong>Sessions started</div>
+        <div><strong>{rate(metrics.completed, metrics.started)}</strong>Completion rate</div>
+        <div><strong>{metrics.canceled}</strong>Canceled bookings</div>
+        <div><strong>{metrics.no_show}</strong>No-show reports</div>
+        <div><strong>{metrics.missing}</strong>Missing feedback</div>
+        <div><strong>{metrics.mail_failed}</strong>Failed emails</div>
+      </div>
+    </section>
+    <section className="section-gap">
+      <h2>Applications to review</h2>
+      {!applications.length && <p>No applications to review.</p>}
+      <div className="cards">{applications.map((item) => <article key={item.id} className="panel card">
+        <h3>{item.nickname}</h3><p>{item.company} · {item.title}</p>
+        <p>Submitted <LocalTime iso={item.submitted_at.toISOString()} /></p>
+        <a href={item.linkedin} target="_blank" rel="noreferrer">Review LinkedIn work history ↗</a>
+        <form className="stack" action={reviewApplication}>
+          <input type="hidden" name="id" value={item.id} />
+          <label>Notes (required when requesting changes)<textarea name="reason" maxLength={600} /></label>
+          <div className="actions"><button name="decision" value="approve">Approve</button><button className="secondary" name="decision" value="changes">Request changes</button></div>
+        </form>
+      </article>)}</div>
+    </section>
+    <section className="section-gap">
+      <h2>Open reports</h2>
+      {!reports.length && <p>No open reports.</p>}
+      <div className="cards">{reports.map((item) => <article key={item.id} className="panel card">
+        <h3>{item.reporter} reported {item.subject}</h3><p className="preserve">{item.reason}</p>
+        <form className="actions" action={moderate}>
+          <input type="hidden" name="id" value={item.id} /><input type="hidden" name="subject" value={item.subject_id} />
+          <button name="decision" value="resolve" className="secondary">Mark as resolved</button>
+          <button name="decision" value="suspend" className="danger">Suspend reported account</button>
+        </form>
+      </article>)}</div>
+    </section>
+    <section className="section-gap">
+      <h2>Upcoming sessions</h2>
+      {!slots.length && <p>No upcoming sessions.</p>}
+      <div className="cards">{slots.map((slot) => <article key={slot.id} className="panel card">
+        <h3>{slot.kind} · {slot.nickname}</h3><p><LocalTime iso={slot.starts_at.toISOString()} /></p>
+        <form action={cancelSlot}>
+          <input type="hidden" name="id" value={slot.id} /><input type="hidden" name="admin" value="true" />
+          <button className="secondary">Remove session</button>
+        </form>
+      </article>)}</div>
+    </section>
+  </Frame>
+}
