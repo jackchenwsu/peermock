@@ -1,0 +1,39 @@
+name: Bug report
+description: Report a reproducible problem with PeerMock.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This report will be public.** Use fictional data. For a privacy or security concern, [report it privately](https://github.com/jackchenwsu/peermock/security/advisories/new).
+        For a problem with a specific partner, use **Report an issue** on the session details page.
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce the problem?
+      description: Include the page, the role you used and the actions you took. Omit account details and session IDs.
+      placeholder: |
+        1. Open the local join form.
+        2. Request a verification code.
+        3. Choose “Use a different email”.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead?
+      description: Paraphrase any errors. Leave out raw logs, codes, credentials, profiles, meeting links and feedback.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Where did you see this?
+      description: Include the browser, device and whether you used a local or hosted installation.
+      placeholder: Local demo on desktop Firefox

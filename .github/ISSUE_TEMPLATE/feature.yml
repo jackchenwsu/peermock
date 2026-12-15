@@ -1,0 +1,28 @@
+name: Feature request
+description: Propose a specific improvement for members or contributors.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the [roadmap](https://github.com/jackchenwsu/peermock/blob/main/ROADMAP.md) for related work. Early ideas are welcome in [Discussions](https://github.com/jackchenwsu/peermock/discussions/categories/ideas).
+        This form is public. Use fictional examples and [report security or privacy problems privately](https://github.com/jackchenwsu/peermock/security/advisories/new).
+  - type: textarea
+    id: problem
+    attributes:
+      label: Who needs this and what gets in their way?
+      placeholder: As a session host, I want to check when a late interview will end before publishing it.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What should change?
+      description: Describe the smallest useful improvement and how someone could verify it.
+    validations:
+      required: true
+  - type: textarea
+    id: access
+    attributes:
+      label: Would this change who can see or edit information?
+      description: If relevant, describe what applicants, members, confirmed partners and admins should be able to do.

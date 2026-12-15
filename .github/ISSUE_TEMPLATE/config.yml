@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security or privacy concern privately
+    url: https://github.com/jackchenwsu/peermock/security/advisories/new
+    about: Use a private report for vulnerabilities or unintended access to member data.
+  - name: Ask a question
+    url: https://github.com/jackchenwsu/peermock/discussions/categories/q-a
+    about: Get help with local setup or contributing. Keep member and account information private.

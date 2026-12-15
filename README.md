@@ -4,6 +4,8 @@ English | [中文](README.zh.md)
 
 PeerMock is a peer mock interview community for software engineering candidates. Members join with an email verification code and a community invite code, then submit their LinkedIn profile and work details for admin review. Approved members can publish and book Coding, System Design, and Behavioral sessions.
 
+Explore the [roadmap](ROADMAP.md), [ask a question](https://github.com/jackchenwsu/peermock/discussions) or [report a bug or request a feature](https://github.com/jackchenwsu/peermock/issues/new/choose).
+
 ## Run locally
 
 Use Node.js 24 and npm. Start a Docker-compatible engine, or use the Supabase CLI's experimental native runtime on supported Linux and Apple silicon Macs. No hosted accounts or production credentials are needed.

@@ -1,6 +1,6 @@
 ## What changed and why
 
-Describe the user impact and link the relevant issue, if any.
+Describe the user impact. If merging this PR completes an issue, add a closing reference such as `Closes #123`. For partial work, use `Refs #123`.
 
 ## How to verify
 
