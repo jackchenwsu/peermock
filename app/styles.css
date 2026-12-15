@@ -26,6 +26,9 @@ p { color: var(--muted); overflow-wrap: anywhere; }
 a { overflow-wrap: anywhere; }
 
 .shell { width: min(1100px, calc(100% - 48px)); margin-inline: auto; }
+.skip-link { position: absolute; left: -9999px; top: 0; z-index: 100; padding: .6rem 1rem; background: var(--green); color: var(--white); border-radius: .55rem; text-decoration: none; }
+.skip-link:focus { left: 1rem; top: 1rem; }
+.main:focus { outline: none; }
 .header { border-bottom: 1px solid var(--line); }
 .nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: 1rem; row-gap: .35rem; min-height: 70px; padding-block: .5rem; }
 .nav nav { display: flex; align-items: center; flex-wrap: wrap; gap: clamp(.45rem, 3vw, 1.5rem); }
