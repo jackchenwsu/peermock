@@ -17,6 +17,7 @@ export function Frame({ children, signedIn = false, member = false, admin = fals
   children: React.ReactNode; signedIn?: boolean; member?: boolean; admin?: boolean
 }) {
   return <>
+    <a className="skip-link" href="#main-content">Skip to main content</a>
     <header className="header"><div className="shell nav">
       <Link className="brand" href={signedIn ? '/community' : '/'}><span className="brand-icon" aria-hidden="true">↗</span>PeerMock</Link>
       <nav aria-label="Main navigation">
@@ -25,6 +26,6 @@ export function Frame({ children, signedIn = false, member = false, admin = fals
         {signedIn ? <form action={logout}><button className="quiet">Sign out</button></form> : <Link href="/login">Sign in</Link>}
       </nav>
     </div></header>
-    <main className="shell main">{children}</main>
+    <main id="main-content" tabIndex={-1} className="shell main">{children}</main>
   </>
 }
