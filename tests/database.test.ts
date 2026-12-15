@@ -25,24 +25,24 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
   })
 
   await t.test('invitation, review, and resubmission gate access', async () => {
-    await assert.rejects(store.submitApplication(outsider, {...profile(outsider), digest: 'wrong'}), /邀请码/)
+    await assert.rejects(store.submitApplication(outsider, {...profile(outsider), digest: 'wrong'}), /invite code is invalid/)
     for (const actor of [host, first, second, pending]) {
       await store.submitApplication(actor, profile(actor))
       const application = await store.latestApplication(actor)
-      await assert.rejects(store.openSlots(actor, []), /会员权限/)
+      await assert.rejects(store.openSlots(actor, []), /permission to perform/)
       if (actor === pending) continue
       await store.review(reviewer, application.id, true, '')
     }
-    await assert.rejects(store.submitApplication(outsider, profile(pending)), /无法绑定/)
+    await assert.rejects(store.submitApplication(outsider, profile(pending)), /cannot be linked/)
     const item = await store.latestApplication(pending)
-    await store.review(reviewer, item.id, false, '请核对公司名称')
+    await store.review(reviewer, item.id, false, 'Please check the company name')
     assert.equal((await store.latestApplication(pending)).status, 'changes')
-    await assert.rejects(store.openSlots(pending, []), /会员权限/)
+    await assert.rejects(store.openSlots(pending, []), /permission to perform/)
     await store.submitApplication(pending, profile(pending))
     assert.equal((await store.latestApplication(pending)).status, 'pending')
     await store.submitApplication(host, {...profile(host), title: 'Staff Engineer'})
     assert.equal((await store.member(host)).title, 'Software Engineer')
-    await assert.rejects(store.adminData(first), /会员权限/)
+    await assert.rejects(store.adminData(first), /permission to perform/)
   })
 
   const startsAt = new Date(Date.now() + 3 * 3600000)
@@ -55,8 +55,8 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
   await t.test('concurrent claims are exclusive and private', async () => {
     await store.publish(host, slot)
     slotId = (await store.openSlots(first, ['Coding']))[0].id
-    await assert.rejects(store.claim(host, slotId), /自己发布/)
-    await assert.rejects(store.claim(pending, slotId), /会员权限/)
+    await assert.rejects(store.claim(host, slotId), /book your own session/)
+    await assert.rejects(store.claim(pending, slotId), /permission to perform/)
     const claims = await Promise.allSettled([store.claim(first, slotId), store.claim(second, slotId)])
     assert.equal(claims.filter((result) => result.status === 'fulfilled').length, 1)
     const result = claims.find((attempt) => attempt.status === 'fulfilled')!
@@ -69,18 +69,18 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
     assert.equal(details.meeting_url, slot.meeting)
     assert.equal(details.title, 'Software Engineer')
     assert.equal('linkedin' in details, false)
-    await assert.rejects(store.publish(winner, slot), /重叠/)
+    await assert.rejects(store.publish(winner, slot), /already have a session or booking/)
   })
 
   await t.test('canceling removes access and lets a new partner claim', async () => {
-    await assert.rejects(store.cancel(loser, slotId, booked), /不属于你/)
+    await assert.rejects(store.cancel(loser, slotId, booked), /belong to you/)
     await store.cancel(winner, slotId, booked)
     assert.equal(await store.bookingDetail(winner, booked), undefined)
     assert.equal((await store.openSlots(loser, []))[0].id, slotId)
     const replacement = await store.claim(loser, slotId)
     assert.notEqual(replacement, booked)
-    await assert.rejects(store.respond(loser, replacement, {outcome:'completed', note:''}), /结束后/)
-    await store.respond(loser, replacement, {reason:'疑似冒用职业资料'})
+    await assert.rejects(store.respond(loser, replacement, {outcome:'completed', note:''}), /after the session ends/)
+    await store.respond(loser, replacement, {reason:'Possible profile impersonation'})
     assert.equal((await store.adminData(reviewer)).reports.length, 1)
     await store.suspend(reviewer, loser)
     assert.equal(await store.bookingDetail(host, replacement), undefined)
@@ -116,8 +116,8 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
     assert.equal((await sendNotifications(new Request('http://localhost/api/cron'))).status, 401)
     await admin.query('update peermock.notifications set due_at=now()')
     assert.equal((await sendNotifications(request())).status, 200)
-    assert.ok(sent.some((message) => message.subject.includes('已取消')))
-    assert.ok(sent.every((message) => !/即将开始|已确认/.test(message.subject)))
+    assert.ok(sent.some((message) => message.subject.includes('session canceled')))
+    assert.ok(sent.every((message) => !/coming up|session confirmed/.test(message.subject)))
     assert.ok(sent.every((message) => !message.text.includes('meet.example.test')))
     const firstKeys = sent.map(({key}) => key).sort()
     assert.equal((await sendNotifications(request())).status, 200)

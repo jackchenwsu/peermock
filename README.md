@@ -6,12 +6,19 @@ PeerMock is a peer mock interview community for software engineering candidates.
 
 ## Run locally
 
+Use Node.js 24 and npm. Start a Docker-compatible engine, or use the Supabase CLI's experimental native runtime on supported Linux and Apple silicon Macs. No hosted accounts or production credentials are needed.
+
 ```sh
 npm ci
-npm run dev
+npm run setup:local
+npm run dev:local
 ```
 
-Open `http://localhost:3000`. The home and sign-up pages can be previewed without configuring a backend. To enable authentication, the database, and email, copy `.env.example` to `.env.local` and configure the values described below.
+Open [PeerMock locally](http://127.0.0.1:3000). Sign in as `alex@example.test` and read the code in the Mailpit inbox printed by setup. To try registration, use a new `@example.test` address and the initial local invite `peermock-local`. Run `npm run stop:local` when finished.
+
+See [Contributing](CONTRIBUTING.md) for demo accounts, reviews, bookings and PRs. Report sensitive issues using the [security policy](SECURITY.md). PeerMock is [MIT licensed](LICENSE).
+
+For a frontend preview only, run `npm run dev` in a fresh checkout. For a separately configured deployment, use [the environment example](.env.example) and the steps below.
 
 ## Configure and deploy
 

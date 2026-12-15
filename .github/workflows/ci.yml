@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: peermock_test
+          POSTGRES_PASSWORD: local-ci-only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d peermock_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Migrate a fresh database and run the full suite
+        env:
+          PEERMOCK_TEST_ADMIN_URL: postgresql://postgres:local-ci-only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/peermock_test
+          DATABASE_URL: postgresql://peermock_app:local-app-only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/peermock_test
+        run: |
+          psql "$PEERMOCK_TEST_ADMIN_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon;
+          create role authenticated;
+          create schema auth;
+          create table auth.users (id uuid primary key, email text);
+          SQL
+          for migration in supabase/migrations/*.sql; do
+            psql "$PEERMOCK_TEST_ADMIN_URL" -X -v ON_ERROR_STOP=1 -f "$migration"
+          done
+          psql "$PEERMOCK_TEST_ADMIN_URL" -X -v ON_ERROR_STOP=1 -c "alter role peermock_app login password 'local-app-only'"
+          npm test
+      - run: npm run build

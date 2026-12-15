@@ -6,12 +6,19 @@ PeerMock 是仅向现有求职社区开放的双向模拟面试网站。成员�
 
 ## 本地启动
 
+使用 Node.js 24 和 npm。先启动兼容 Docker 的容器引擎，或在受支持的 Linux 和 Apple 芯片 Mac 上使用 Supabase CLI 的实验性原生运行模式。无需云端账号或生产密钥。
+
 ```sh
 npm ci
-npm run dev
+npm run setup:local
+npm run dev:local
 ```
 
-浏览器访问 `http://localhost:3000`。首页和注册界面可以直接预览。启用登录、数据库和邮件时，复制 `.env.example` 为 `.env.local`，按下面的步骤配置。
+打开[本地网站](http://127.0.0.1:3000)，用 `alex@example.test` 登录，在初始化输出的 Mailpit 地址查看验证码。体验注册时，使用新的 `@example.test` 邮箱和本地初始邀请码 `peermock-local`。用完后执行 `npm run stop:local`。
+
+模拟账号、审核、预约及 PR 流程见[贡献指南](CONTRIBUTING.md)。涉及隐私或安全的问题请按[安全报告指南](SECURITY.md)私下反馈。项目采用 [MIT 许可证](LICENSE)。
+
+如只需预览首页和注册界面，在新克隆的仓库执行 `npm run dev` 即可。自行部署时请参考[环境变量示例](.env.example)和下方说明。
 
 ## 配置与部署
 

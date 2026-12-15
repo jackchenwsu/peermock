@@ -1,0 +1,26 @@
+{
+  "project_id": "peermock-local",
+  "experimental": { "stack": { "enabled": true } },
+  "db": { "major_version": 17, "seed": { "enabled": false } },
+  "local_smtp": { "enabled": true },
+  "auth": {
+    "site_url": "http://localhost:3000",
+    "enable_signup": true,
+    "rate_limit": { "email_sent": 60 },
+    "email": {
+      "enabled": true,
+      "enable_confirmations": true,
+      "otp_expiry": 600,
+      "template": {
+        "confirmation": {
+          "subject": "Verify your local PeerMock account",
+          "content_path": "./supabase/templates/otp.html"
+        },
+        "magic_link": {
+          "subject": "Your local PeerMock sign-in code",
+          "content_path": "./supabase/templates/otp.html"
+        }
+      }
+    }
+  }
+}

@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "setup:local": "node scripts/setup-local.mjs",
+    "dev:local": "node scripts/dev-local.mjs",
+    "stop:local": "supabase stop",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
@@ -22,6 +25,7 @@
     "@types/pg": "^8",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "supabase": "3.6.0",
     "tsx": "^4",
     "typescript": "^5.9"
   }
