@@ -12,13 +12,14 @@ export default async function Login({ searchParams }: {searchParams: Search}) {
   return <Frame><section className="narrow">
     <h1>{email ? 'Verify your email' : join ? 'Join PeerMock' : 'Member sign in'}</h1>
     <Notice error={one(query.error)} done={one(query.done)} />
-    {email ? <form className="panel stack" action={verifyCode}>
+    {/* Distinct keys stop React from reusing an input, and the text typed in it, between the two forms. */}
+    {email ? <form key="verify" className="panel stack" action={verifyCode}>
       <input type="hidden" name="mode" value={mode} />
       <p>A verification code was sent to <strong>{email}</strong>. It expires in 10 minutes.</p>
       <label>Email verification code<input name="code" inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{6,10}" /></label>
       <button>Verify and continue</button>
       <Link href={loginPath(mode)}>Use a different email</Link>
-    </form> : <form className="panel stack" action={sendCode}>
+    </form> : <form key="start" className="panel stack" action={sendCode}>
       <input type="hidden" name="mode" value={mode} />
       <label>Email<input name="email" type="email" autoComplete="email" maxLength={254} required /></label>
       {join && <label>Community invite code<input name="invite" required maxLength={100} /></label>}
