@@ -3,15 +3,18 @@ class Node {
   parentNode: Element | null = null
   constructor(readonly nodeType: number, readonly nodeName: string, public nodeValue: string | null = null) {}
   get ownerDocument() { return document }
-  addEventListener() {}
+  addEventListener(_type: string, _listener: Listener, _options?: unknown) {}
   removeEventListener() {}
 }
+
+type Listener = (event: object) => void
 
 export class Element extends Node {
   namespaceURI = 'http://www.w3.org/1999/xhtml'
   style = {}
   childNodes: Node[] = []
   attributes = new Map<string, string>()
+  listeners: { type: string; capture: boolean; listener: Listener }[] = []
   value = ''
   name = ''
   constructor(readonly tagName: string) { super(1, tagName) }
@@ -19,6 +22,23 @@ export class Element extends Node {
   set textContent(text: string) {
     this.childNodes = []
     if (text) this.appendChild(new Node(3, '#text', text))
+  }
+  get text(): string {
+    return this.childNodes.map((child) => child instanceof Element ? child.text : child.nodeValue).join('')
+  }
+  addEventListener(type: string, listener: Listener, options?: boolean | { capture?: boolean }) {
+    this.listeners.push({ type, listener, capture: typeof options === 'object' ? !!options.capture : !!options })
+  }
+  // React listens on the root container, so walk up to it as a bubbling event would.
+  dispatch(type: string) {
+    const path: Element[] = []
+    for (let node: Element | null = this; node; node = node.parentNode) path.push(node)
+    const event = { type, target: this, bubbles: true, timeStamp: 0, preventDefault() {}, stopPropagation() {} }
+    for (const capture of [true, false]) {
+      for (const node of capture ? [...path].reverse() : path) {
+        for (const item of node.listeners) if (item.type === type && item.capture === capture) item.listener(event)
+      }
+    }
   }
   setAttribute(name: string, value: string) { this.attributes.set(name, String(value)) }
   removeAttribute(name: string) { this.attributes.delete(name) }
@@ -42,6 +62,8 @@ export class Element extends Node {
 
 const document = Object.assign(new Node(9, '#document'), {
   activeElement: null,
+  // Tells React that this document supports input events.
+  oninput: null,
   createElement: (tag: string) => new Element(tag.toUpperCase()),
   createTextNode: (text: string) => new Node(3, '#text', text),
 })
