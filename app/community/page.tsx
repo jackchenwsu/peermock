@@ -27,8 +27,9 @@ function Profile({ current, latest, needsInvite }: {current?: Member; latest?: A
       <p className="hint">Enter your current or most recent role as shown on LinkedIn. After approval, confirmed partners can see your company and title.</p>
       <label>Company<input name="company" maxLength={120} defaultValue={latest?.company ?? current?.company ?? ''} required /></label>
       <label>Job title<input name="title" maxLength={120} defaultValue={latest?.title ?? current?.title ?? ''} required /></label>
-      <fieldset>
+      <fieldset aria-describedby="interests-hint">
         <legend>Practice interests (optional)</legend>
+        <p id="interests-hint" className="hint">Selected types filter your initial session list. All shows every type.</p>
         <div className="options">{kinds.map((kind) => <label key={kind}><input type="checkbox" name="preferences" value={kind} defaultChecked={current?.preferences.includes(kind)} />{kind}</label>)}</div>
       </fieldset>
       <button>{current?.approved_at ? 'Save profile' : 'Submit for review'}</button>
