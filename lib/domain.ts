@@ -21,6 +21,18 @@ export function isId(value: string) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
 }
 
+export type LoginFlow = 'join' | 'login'
+
+// The value comes from URLs and form fields. It only selects a page and never grants access.
+export function loginFlow(value: unknown): LoginFlow {
+  return value === 'join' ? 'join' : 'login'
+}
+
+export function loginPath(flow: LoginFlow, step?: 'code') {
+  const query = [flow === 'join' && 'mode=join', step && `step=${step}`].filter(Boolean).join('&')
+  return query ? `/login?${query}` : '/login'
+}
+
 export function linkedin(value: string) {
   const invalid = () => new InputError('Enter a valid LinkedIn profile URL, such as https://www.linkedin.com/in/your-name.')
   let url: URL

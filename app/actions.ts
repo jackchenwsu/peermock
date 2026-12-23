@@ -5,7 +5,7 @@ import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { auth, inviteDigest, requireUser, validInvite } from '@/lib/auth'
 import { transaction } from '@/lib/db'
-import { id, InputError, isId, kinds, linkedin, meetingUrl, text, type Kind } from '@/lib/domain'
+import { id, InputError, isId, kinds, linkedin, loginFlow, loginPath, meetingUrl, text, type Kind } from '@/lib/domain'
 import * as store from '@/lib/store'
 
 function flash(path: string, key: 'error' | 'done', message: string): never {
@@ -24,9 +24,8 @@ async function perform<T>(path: string, run: () => Promise<T>) {
 const options = { httpOnly: true, sameSite: 'lax' as const, secure: process.env.NODE_ENV === 'production', path: '/' }
 
 export async function sendCode(form: FormData) {
-  const mode = form.get('mode') === 'join' ? 'join' : 'login'
-  const path = mode === 'join' ? '/login?mode=join' : '/login'
-  await perform(path, async () => {
+  const mode = loginFlow(form.get('mode'))
+  await perform(loginPath(mode), async () => {
     if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || !process.env.DATABASE_URL) {
       throw new InputError('Sign-in is not configured yet.')
     }
@@ -45,11 +44,12 @@ export async function sendCode(form: FormData) {
     jar.set('pm_email', email, { ...options, maxAge: 600 })
     if (digest) jar.set('pm_invite', JSON.stringify({ email, digest }), { ...options, maxAge: 1800 })
   })
-  redirect('/login?step=code')
+  redirect(loginPath(mode, 'code'))
 }
 
-export async function resendCode() {
-  await perform('/login?step=code', async () => {
+export async function resendCode(form: FormData) {
+  const path = loginPath(loginFlow(form.get('mode')), 'code')
+  await perform(path, async () => {
     const jar = await cookies()
     const email = jar.get('pm_email')?.value
     if (!email) throw new InputError('Enter your email address again.')
@@ -58,11 +58,11 @@ export async function resendCode() {
     if ((error?.status ?? 0) >= 500) throw new InputError('We couldn’t send a verification code. Please try again shortly.')
     jar.set('pm_email', email, { ...options, maxAge: 600 })
   })
-  flash('/login?step=code', 'done', 'A new verification code has been requested.')
+  flash(path, 'done', 'A new verification code has been requested.')
 }
 
 export async function verifyCode(form: FormData) {
-  await perform('/login?step=code', async () => {
+  await perform(loginPath(loginFlow(form.get('mode')), 'code'), async () => {
     const jar = await cookies()
     const email = jar.get('pm_email')?.value
     const token = text(form, 'code', 'verification code', 10, 6)
