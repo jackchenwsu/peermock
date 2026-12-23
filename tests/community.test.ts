@@ -4,6 +4,7 @@ import { Pool } from 'pg'
 import { renderToStaticMarkup } from 'react-dom/server'
 import Community from '../app/community/page'
 import { kinds, type Kind } from '../lib/domain'
+import type { Booking } from '../lib/store'
 
 // The module object itself, so the mocked cookies reach the page.
 const headers = require('next/headers')
@@ -19,10 +20,11 @@ const showAll = '<a class="button secondary" href="/community?kind=all">Show all
 
 type Options = {
   kind?: string; tab?: string; preferences?: Kind[]; open?: Kind[]; joined?: boolean; approved?: boolean; status?: string
+  mine?: Booking[]; fetched?: () => void
 }
 
 async function page(t: TestContext, {
-  kind, tab, preferences = [], open = [], joined = true, approved = true, status,
+  kind, tab, preferences = [], open = [], joined = true, approved = true, status, mine = [], fetched,
 }: Options) {
   const session = { access_token: 'test', refresh_token: 'test', expires_at: Date.now() / 1000 + 3600, user: actor }
   const cookie = { name: 'sb-127-auth-token', value: JSON.stringify(session) }
@@ -34,6 +36,10 @@ async function page(t: TestContext, {
     }
     if (sql.includes('from peermock.applications')) return { rows: status ? [{ status, reason: '' }] : [] }
     assert.match(sql, /from peermock\.slots/)
+    if (tab === 'mine') {
+      fetched?.()
+      return { rows: mine }
+    }
     return { rows: open.filter((item) => !value.length || value.includes(item)).map((item) => ({
       id: item, host_id: 'sam', nickname: 'Sam', kind: item, topic: '', starts_at: new Date(),
     })) }
@@ -84,3 +90,107 @@ for (const [name, options, checked] of [
     assert.ok(!/required/.test(fieldset))
   })
 }
+
+const now = Date.parse('2030-01-15T12:00:00Z')
+const minute = 60_000
+
+// The topic names the entry. Rows without a partner are published sessions nobody has booked.
+function entry(topic: string, minutes: number, {
+  host = true, partner = null, canceled = false, withdrawn = false,
+}: {host?: boolean; partner?: string | null; canceled?: boolean; withdrawn?: boolean} = {}): Booking {
+  return {
+    id: `slot-${topic}`, host_id: host ? actor.id : 'sam', nickname: '', kind: 'Coding', topic,
+    starts_at: new Date(now + minutes * minute), booking_id: partner && `booking-${topic}`, partner,
+    canceled_at: canceled ? new Date(now - minute) : null, withdrawn_at: withdrawn ? new Date(now - minute) : null,
+  }
+}
+
+function byStartDescending(...rows: Booking[]) {
+  return rows.sort((a, b) => b.starts_at.getTime() - a.starts_at.getTime())
+}
+
+async function mySessions(t: TestContext, mine: Booking[], fetched?: () => void) {
+  t.mock.timers.enable({ apis: ['Date'], now })
+  const html = await page(t, { tab: 'mine', mine, fetched })
+  const cards = (part: string) => [...part.matchAll(/<article.*?<\/article>/g)].map(([card]) => [
+    ...[...card.matchAll(/<p>(.*?)<\/p>/g)].map((match) => match[1]).reverse(),
+    ...[...card.matchAll(/<(?:a|button) [^>]*>(.*?)<\/(?:a|button)>/g)].map((match) => match[1]),
+  ].join(' | '))
+  const groups = [...html.matchAll(/<h2>(Upcoming|Past and canceled)<\/h2>(.*?)<\/section>/g)]
+    .map(([, heading, part]) => [heading, cards(part)] as const)
+  assert.equal(cards(html).length, mine.length, 'every entry has exactly one card')
+  return { html, groups }
+}
+
+test('my sessions lists upcoming entries nearest first, then ended and canceled entries newest first', async (t) => {
+  const { groups } = await mySessions(t, byStartDescending(
+    entry('withdrawn future', 5000, { withdrawn: true }),
+    entry('waiting later', 3000),
+    entry('canceled booking', 2000, { host: false, partner: 'Sam', canceled: true }),
+    // The same session, booked again after the cancellation above.
+    { ...entry('rebooked', 2000, { host: false, partner: 'Sam' }), id: 'slot-canceled booking' },
+    entry('hosting', 1000, { partner: 'Sam' }),
+    entry('waiting soon', 30),
+    entry('in progress', -30, { host: false, partner: 'Sam' }),
+    entry('in progress unbooked', -45),
+    entry('withdrawn past', -100, { withdrawn: true }),
+    entry('ended', -200, { partner: 'Sam' }),
+    entry('never booked', -4000),
+  ))
+  assert.deepEqual(groups, [
+    ['Upcoming', [
+      'in progress unbooked | Session ended',
+      'in progress | Partner · Sam | Session details',
+      'waiting soon | Waiting for a partner | Remove session',
+      'hosting | Partner · Sam | Session details | Remove session',
+      'rebooked | Partner · Sam | Session details | Cancel booking',
+      'waiting later | Waiting for a partner | Remove session',
+    ]],
+    ['Past and canceled', [
+      'withdrawn future | Canceled',
+      'canceled booking | Canceled',
+      'withdrawn past | Canceled',
+      'ended | Partner · Sam | Session details',
+      'never booked | Session ended',
+    ]],
+  ])
+})
+
+test('a session leaves Upcoming exactly 60 minutes after it starts', async (t) => {
+  const last = entry('last moment', -60, { partner: 'Sam' })
+  last.starts_at = new Date(last.starts_at.getTime() + 1)
+  const { groups } = await mySessions(t, [last, entry('just ended', -60, { partner: 'Sam' })])
+  assert.deepEqual(groups, [
+    ['Upcoming', ['last moment | Partner · Sam | Session details']],
+    ['Past and canceled', ['just ended | Partner · Sam | Session details']],
+  ])
+})
+
+for (const [heading, row, card] of [
+  ['Upcoming', entry('only', 30), 'only | Waiting for a partner | Remove session'],
+  ['Past and canceled', entry('only', 30, { withdrawn: true }), 'only | Canceled'],
+] as const) {
+  test(`my sessions shows only the ${heading} heading when the other group is empty`, async (t) => {
+    const { html, groups } = await mySessions(t, [row])
+    assert.deepEqual(groups, [[heading, [card]]])
+    assert.equal(html.match(/<h2>/g)?.length, 1)
+    assert.ok(!html.includes('class="empty"'))
+  })
+}
+
+test('my sessions keeps its empty state without group headings', async (t) => {
+  const { html } = await mySessions(t, [])
+  assert.ok(html.includes('<div class="empty">You haven’t published or booked a session yet. <a href="/community">Browse open sessions</a></div>'))
+  assert.ok(!html.includes('<h2>'))
+})
+
+test('my sessions reads the clock once for every card', async (t) => {
+  const { groups } = await mySessions(t, [entry('second', 50), entry('first', 40)], () => {
+    let reads = 0
+    t.mock.method(Date, 'now', () => now + reads++ * 1440 * minute)
+  })
+  assert.deepEqual(groups, [['Upcoming', [
+    'first | Waiting for a partner | Remove session',
+    'second | Waiting for a partner | Remove session',
+  ]]])
+})
