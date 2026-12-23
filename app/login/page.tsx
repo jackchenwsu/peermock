@@ -22,7 +22,10 @@ export default async function Login({ searchParams }: {searchParams: Search}) {
     </form> : <form key="start" className="panel stack" action={sendCode}>
       <input type="hidden" name="mode" value={mode} />
       <label>Email<input name="email" type="email" autoComplete="email" maxLength={254} required /></label>
-      {join && <label>Community invite code<input name="invite" required maxLength={100} /></label>}
+      {join && <div>
+        <label>Community invite code<input name="invite" required maxLength={100} aria-describedby="invite-hint" /></label>
+        <p id="invite-hint" className="hint">Ask your community organizer for an invite code. We’ll email you a separate verification code.</p>
+      </div>}
       <button>Send verification code</button>
       <Link href={loginPath(join ? 'login' : 'join')}>{join ? 'Already a member? Sign in' : 'New to PeerMock? Request to join'}</Link>
     </form>}
