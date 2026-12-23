@@ -87,7 +87,10 @@ export default async function Community({ searchParams }: {searchParams: Search}
         <Link href="/community?kind=all" aria-current={filters.length === 0 ? 'page' : undefined}>All</Link>
         {kinds.map((kind) => <Link key={kind} href={`/community?kind=${encodeURIComponent(kind)}`} aria-current={filters.includes(kind) ? 'page' : undefined}>{kind}</Link>)}
       </nav>
-      {!slots.length && <div className="empty">No open sessions match this filter yet. <Link href="/community?tab=publish">Publish one</Link></div>}
+      {!slots.length && <div className="empty">No open sessions match this filter yet. <div className="actions">
+        <Link className="button" href="/community?tab=publish">Publish one</Link>
+        {filters.length > 0 && <Link className="button secondary" href="/community?kind=all">Show all sessions</Link>}
+      </div></div>}
       <div className="cards">{slots.map((slot) => <article className="panel card" key={slot.id}>
         <p className="kind">{slot.kind}</p><h2><LocalTime iso={slot.starts_at.toISOString()} /></h2>
         <p>{slot.nickname} <span className="trust">· Profile verified</span></p>
