@@ -22,6 +22,26 @@ test('accepts HTTPS meeting links and writes a calendar event without the privat
   assert.match(event, /URL:https:\/\/example\.com\/mock\/booking/)
 })
 
+test('writes exact UTC calendar times for a session that crosses midnight into the next year', () => {
+  const event = calendarEvent('00000000-0000-4000-8000-000000000007', 'Coding', new Date('2026-12-31T23:30:00Z'), 'https://peermock.example.test')
+  assert.deepEqual(event.split('\r\n').filter(line => /^DT(START|END)/.test(line)), [
+    'DTSTART:20261231T233000Z', 'DTEND:20270101T003000Z',
+  ])
+})
+
+test('keeps the calendar UID and session details URL when a booking is downloaded again later', t => {
+  const id = '00000000-0000-4000-8000-000000000007'
+  const startsAt = new Date('2026-12-31T23:30:00Z')
+  t.mock.timers.enable({ apis: ['Date'] })
+  for (const downloadedAt of ['2026-12-30T08:00:00Z', '2027-01-02T17:45:10Z']) {
+    t.mock.timers.setTime(Date.parse(downloadedAt))
+    const event = calendarEvent(id, 'Coding', startsAt, 'https://peermock.example.test')
+    assert.deepEqual(event.split('\r\n').filter(line => /^(UID|URL)/.test(line)), [
+      `UID:${id}@peermock`, `URL:https://peermock.example.test/mock/${id}`,
+    ])
+  }
+})
+
 test('converts local time across daylight saving transitions and rejects nonexistent wall times', () => {
   const previous = process.env.TZ
   process.env.TZ = 'America/Los_Angeles'
