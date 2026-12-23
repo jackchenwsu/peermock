@@ -1,0 +1,9 @@
+# Changes to these paths need the maintainer's review before merging:
+# database migrations and ops SQL, sign-in and sessions, the database
+# connection, the notification cron endpoint, and CI workflows.
+/supabase/ @jackchenwsu
+/lib/auth.ts @jackchenwsu
+/lib/db.ts @jackchenwsu
+/proxy.ts @jackchenwsu
+/app/api/cron/ @jackchenwsu
+/.github/ @jackchenwsu
