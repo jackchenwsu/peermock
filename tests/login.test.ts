@@ -127,3 +127,28 @@ test('the join flow still requires a valid invite and ignores one in the URL', a
   assert.equal(auth.requests.length, 0)
   assert.equal(jar.size, 0)
 })
+
+test('only the join form explains where the invite code comes from', async (t) => {
+  const { jar } = setup(t)
+  const hint = 'Ask your community organizer for an invite code. We’ll email you a separate verification code.'
+
+  const { html } = await page(new URL('http://127.0.0.1/login?mode=join'))
+  const input = /<input [^>]*name="invite"[^>]*>/.exec(html)?.[0]
+  const id = /aria-describedby="([^"]+)"/.exec(input!)?.[1]
+  assert.ok(id)
+  assert.equal(html.split(`id="${id}"`).length, 2)
+  assert.ok(html.includes(`id="${id}" class="hint">${hint}<`))
+  // Inside the label, the hint would become part of the field's name.
+  for (const [label] of html.matchAll(/<label>.*?<\/label>/g)) assert.ok(!label.includes(hint))
+
+  jar.set('pm_email', email)
+  for (const [path, heading] of [
+    ['/login', 'Member sign in'],
+    ['/login?step=code', 'Verify your email'],
+    ['/login?mode=join&step=code', 'Verify your email'],
+  ]) {
+    const other = await page(new URL(path, 'http://127.0.0.1'))
+    assert.ok(other.html.includes(`<h1>${heading}</h1>`))
+    assert.ok(!other.html.includes(hint) && !other.html.includes('aria-describedby'))
+  }
+})
