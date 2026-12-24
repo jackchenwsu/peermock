@@ -27,5 +27,9 @@ export function Frame({ children, signedIn = false, member = false, admin = fals
       </nav>
     </div></header>
     <main id="main-content" tabIndex={-1} className="shell main">{children}</main>
+    <footer className="footer"><div className="shell">
+      <a href="https://github.com/jackchenwsu/peermock/discussions" target="_blank" rel="noreferrer" aria-describedby="feedback-note">Send feedback</a>
+      <p id="feedback-note" className="hint">Public on GitHub, and you’ll need an account. Don’t include private details.</p>
+    </div></footer>
   </>
 }

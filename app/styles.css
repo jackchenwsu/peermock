@@ -36,6 +36,9 @@ a { overflow-wrap: anywhere; }
 .brand { display: inline-flex; gap: .56rem; align-items: center; font-size: 1.22rem; font-weight: 800; letter-spacing: -.04em; }
 .brand-icon { display: grid; place-items: center; width: 2rem; height: 2rem; background: var(--green); color: var(--lime); border-radius: .47rem; }
 .main { padding-block: clamp(27px, 6vw, 68px); }
+.footer { border-top: 1px solid var(--line); padding-block: 1rem; }
+.footer .shell { display: flex; flex-wrap: wrap; align-items: center; column-gap: 1rem; }
+.footer a { padding-block: .6rem; outline-offset: 0; }
 .hero { display: grid; grid-template-columns: 1.12fr 1fr; align-items: center; gap: clamp(2.25rem, 8vw, 7rem); padding-block: clamp(24px, 5vw, 64px); }
 .hero h1 { font-size: clamp(2.5rem, 6.2vw, 5.15rem); }
 .hero p { margin-top: 1.4rem; max-width: 38ch; }
