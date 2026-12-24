@@ -59,4 +59,4 @@ npm run build
 
 数据库集成测试需要一个可丢弃的 PostgreSQL 测试库。准备 Supabase 测试库，或在空 PostgreSQL 测试库创建 `anon`、`authenticated` 角色及 `auth.users(id uuid primary key, email text)`，然后执行所有数据库迁移后，设置应用角色密码并启用登录。运行测试时将 `PEERMOCK_TEST_ADMIN_URL` 指向该测试库的管理连接，将 `DATABASE_URL` 指向同库的 `peermock_app` 连接。测试会插入测试数据。没有设置测试管理连接时仅运行纯函数测试。
 
-如需在真实浏览器中检查本地注册流程，执行 `npm run smoke:local`。首次使用前需安装测试浏览器，步骤见[贡献指南](CONTRIBUTING.md#check-joining-in-a-browser)。
+如需在真实浏览器中检查本地注册流程，执行 `npm_config_update_notifier=false npm run smoke:local`。首次使用前需安装测试浏览器，步骤见[贡献指南](CONTRIBUTING.md#check-joining-in-a-browser)。

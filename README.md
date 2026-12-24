@@ -59,4 +59,4 @@ npm run build
 
 Database integration tests require a disposable PostgreSQL test database. Use a Supabase test project or an empty PostgreSQL database with `anon`, `authenticated`, and `auth.users(id uuid primary key, email text)` set up. Apply all migrations, then set a password for the app role and enable its login. Set `PEERMOCK_TEST_ADMIN_URL` to the test database's admin connection and `DATABASE_URL` to the `peermock_app` connection on the same database. Tests insert data. Without `PEERMOCK_TEST_ADMIN_URL`, only the pure-function tests run.
 
-To check joining in a real browser against the local services, run `npm run smoke:local`. It needs a one-time browser install. See [Contributing](CONTRIBUTING.md#check-joining-in-a-browser).
+To check joining in a real browser against the local services, run `npm_config_update_notifier=false npm run smoke:local`. It needs a one-time browser install. See [Contributing](CONTRIBUTING.md#check-joining-in-a-browser).
