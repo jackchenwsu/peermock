@@ -277,7 +277,7 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
     ) insert into peermock.bookings (slot_id,guest_id) select id,$2 from slot returning id
   `, [host, guest])).rows[0].id
 
-  await t.test('a report counts as saved only when it is written', async () => {
+  await t.test('a repeat report is saved unless its text is identical', async () => {
     const [partner, reporter] = await pair()
     const booking = await pastBooking(partner, reporter)
     const send = (reason: string, actor = reporter) => store.respond(actor, booking, { reason })
@@ -287,15 +287,24 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
     assert.deepEqual((await Promise.all([send('No link'), send('No link')])).sort(), ['duplicate', 'saved'])
     const [first] = await stored()
     assert.deepEqual([first.reporter_id, first.subject_id, first.reason, first.resolved_at], [reporter, partner, 'No link', null])
-    for (const handled of [false, true]) {
-      if (handled) await admin.query('update peermock.reports set resolved_at=now() where id=$1', [first.id])
+    const open = async () => (await store.adminData(reviewer)).reports.map(({ id }) => id)
+    for (const reason of ['New details', 'Details after handling']) {
       const before = await stored()
       assert.equal(await send('No link'), 'duplicate')
-      await assert.rejects(send('New details'), /was not saved\. We already have an earlier report/)
       assert.deepEqual(await stored(), before)
+      assert.deepEqual((await Promise.all([send(reason), send(reason)])).sort(), ['duplicate', 'saved'])
+      const after = await stored()
+      const added = after.at(-1)
+      assert.deepEqual(after.slice(0, -1), before)
+      assert.deepEqual([added.reporter_id, added.subject_id, added.reason, added.resolved_at], [reporter, partner, reason, null])
+      assert.ok((await open()).includes(added.id))
+
+      await admin.query('update peermock.reports set resolved_at=now() where id=$1', [before.at(-1).id])
+      assert.deepEqual((await stored()).filter(({ id }) => id !== before.at(-1).id), after.filter(({ id }) => id !== before.at(-1).id))
+      assert.ok((await open()).includes(added.id))
     }
     assert.equal(await send('No link', partner), 'saved')
-    assert.equal((await stored()).length, 2)
+    assert.equal((await stored()).length, 4)
   })
 
   await t.test('admins can page through every open report in a stable order', async (t) => {
