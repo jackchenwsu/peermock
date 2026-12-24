@@ -22,15 +22,44 @@ The first run downloads services and applies migrations. Open the local URL prin
 
 To check onboarding, join with an unused address such as `new@example.test` and the initial code `peermock-local`. Read the OTP in Mailpit. Submit fictional work details and a unique profile URL such as `https://www.linkedin.com/in/peermock-demo-new`. In another browser profile, sign in as the local admin and approve the application. Refresh the applicant’s page to browse sessions. Demo meeting links use reserved test domains.
 
-Setup writes only local app credentials to the ignored `.env.peermock.local` file. Use `npm run dev:local` to load it. This command overrides the app's database and authentication settings and disables external notification delivery. Mailpit receives authentication codes. The notification tests simulate Resend separately.
+Setup writes only local app credentials and the Mailpit address to the ignored `.env.peermock.local` file. Use `npm run dev:local` to load it. This command overrides the app's database and authentication settings and disables external notification delivery. Mailpit receives authentication codes. The notification tests simulate Resend separately.
 
 Stop Next.js with Ctrl+C, then use `npm run stop:local` to stop Supabase and keep its data. To resume, run setup again before starting Next.js. Setup refreshes the local database password and applies pending migrations. It preserves existing demo rows and rotated invites. If demo sessions have expired, publish a new session.
+
+### Check joining in a browser
+
+`npm run smoke:local` joins the local community in a real browser. It enters the invite code, reads the verification code from Mailpit, submits a fictional profile and checks the pending review page. It needs macOS, Linux or WSL. It is separate from `npm test` and CI does not run it.
+
+Install the test browser once, and again after a Playwright update. It goes into Playwright's own cache and leaves your usual browser alone. On Linux, Playwright may list extra system libraries to install.
+
+```sh
+npx playwright install chromium
+```
+
+Start the local services, then run the test:
+
+```sh
+npm run setup:local
+npm run smoke:local
+```
+
+Stop `npm run dev:local` first. The test needs port 3000 and starts its own Next.js server, so it never uses an app that is already running. It stops that server and the browser when it ends, fails or receives Ctrl+C. Supabase keeps running until you use `npm run stop:local`.
+
+The test refuses to start unless the app, authentication, database and Mailpit addresses all use `127.0.0.1`. It fails if the page tries to reach another host. If it reports a missing `MAILPIT_URL`, run setup again.
+
+If you rotated the local invite, sign in as `admin@example.test`, generate a code on the Admin page and pass it to the test:
+
+```sh
+PEERMOCK_LOCAL_INVITE='your-local-code' npm run smoke:local
+```
+
+Each run uses a new address and profile URL, so you can repeat it without a reset. It leaves a fictional account with a pending application in the local database, its email in Mailpit, and any entries the local services log. The test prints only its own step names and error messages, and saves no screenshots, video or traces. It hides the details of unexpected errors because they can contain codes or profile values. To investigate one, repeat the steps by hand with `npm run dev:local`.
 
 ## Submit a change
 
 1. Fork the repository if available, or use a feature branch if you already have write access. Start from the latest `main`.
 2. Keep the change small. Include a new migration for schema changes and describe how existing deployments should upgrade.
-3. Run `npm run typecheck`, `npm test` and `npm run build`. Without a test database the integration suite skips. CI runs it on a fresh PostgreSQL instance using the real migrations and a minimal Auth schema. Never point the tests at a shared or seeded database.
+3. Run `npm run typecheck`, `npm test` and `npm run build`. Without a test database the integration suite skips. CI runs it on a fresh PostgreSQL instance using the real migrations and a minimal Auth schema. Never point the tests at a shared or seeded database. If you change how people join, also run the [browser check](#check-joining-in-a-browser).
 4. Open a PR against `main`. Explain the user impact, how you checked it and any remaining gaps. Use synthetic data in screenshots. Wait for CI and maintainer review.
 
 Only maintainers release the official service. PRs need no deployment credentials. Contributions are covered by the [MIT license](LICENSE).

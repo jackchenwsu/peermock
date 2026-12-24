@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
 import { createClient } from '@supabase/supabase-js'
 import { Client } from 'pg'
+import { localAddress } from './local-config.mjs'
 
 function supabase(...args) {
   return execFileSync(process.execPath, ['node_modules/supabase/dist/supabase.js', ...args], {
@@ -14,10 +15,9 @@ console.log('Starting local Supabase. The first run downloads the local services
 supabase('start', '--exclude', 'realtime,storage,functions,studio,analytics,pooler', '--eager')
 supabase('migration', 'up')
 const local = JSON.parse(supabase('status', '--env', '--output-format', 'json'))
-const database = new URL(local.DB_URL)
-for (const address of [database, new URL(local.API_URL), new URL(local.MAILPIT_URL)]) {
-  if (address.hostname !== '127.0.0.1' || address.search) throw new Error('Expected a local Supabase stack.')
-}
+const database = localAddress('DATABASE_URL', local.DB_URL)
+localAddress('NEXT_PUBLIC_SUPABASE_URL', local.API_URL)
+localAddress('MAILPIT_URL', local.MAILPIT_URL)
 
 const admin = createClient(local.API_URL, local.SECRET_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -72,6 +72,7 @@ try {
     'NEXT_PUBLIC_SUPABASE_URL=' + local.API_URL,
     'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=' + local.PUBLISHABLE_KEY,
     'DATABASE_URL=' + database.href,
+    'MAILPIT_URL=' + local.MAILPIT_URL,
     '',
   ].join('\n'), { mode: 0o600 })
   console.log('Run npm run dev:local and sign in as admin@example.test, alex@example.test or sam@example.test.')
