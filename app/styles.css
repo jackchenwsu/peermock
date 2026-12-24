@@ -51,6 +51,7 @@ a { overflow-wrap: anywhere; }
 
 .button, button { display: inline-block; min-height: 43px; border: 1px solid var(--green); padding: .52rem 1rem; color: var(--white); background: var(--green); border-radius: .55rem; font-weight: 650; text-align: center; text-decoration: none; }
 .button:hover, button:hover { filter: brightness(1.1); }
+button:disabled { opacity: .55; cursor: default; filter: none; }
 .secondary { color: var(--green); background: transparent; border-color: #7e9f8c; }
 .danger { color: #762b20; border-color: #b67d72; background: transparent; }
 .quiet { color: var(--green); background: transparent; border: 0; padding-inline: .25rem; }
@@ -84,6 +85,10 @@ a { overflow-wrap: anywhere; }
 .card { display: grid; align-content: start; justify-items: start; gap: .48rem; }
 .card form.stack { width: 100%; }
 .kind { font-size: .83rem; font-weight: 750; color: var(--green); }
+.card dialog { width: 27rem; color: var(--ink); }
+.card dialog:focus { outline: none; }
+.card dialog::backdrop { background: rgb(18 51 40 / .5); }
+.card dialog h2 + p { margin-top: .5rem; }
 .empty { display: grid; gap: .35rem; border: 1px dashed #acb6a7; border-radius: .9rem; padding: 2rem; }
 .section-gap { margin-top: 1.35rem; }
 section > .cards, section > .metrics { margin-top: .7rem; }

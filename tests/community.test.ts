@@ -114,7 +114,7 @@ async function mySessions(t: TestContext, mine: Booking[], fetched?: () => void)
   const html = await page(t, { tab: 'mine', mine, fetched })
   const cards = (part: string) => [...part.matchAll(/<article.*?<\/article>/g)].map(([card]) => [
     ...[...card.matchAll(/<p>(.*?)<\/p>/g)].map((match) => match[1]).reverse(),
-    ...[...card.matchAll(/<(?:a|button) [^>]*>(.*?)<\/(?:a|button)>/g)].map((match) => match[1]),
+    ...[...card.replace(/<dialog.*?<\/dialog>/, '').matchAll(/<(?:a|button) [^>]*>(.*?)<\/(?:a|button)>/g)].map((match) => match[1]),
   ].join(' | '))
   const groups = [...html.matchAll(/<h2>(Upcoming|Past and canceled)<\/h2>(.*?)<\/section>/g)]
     .map(([, heading, part]) => [heading, cards(part)] as const)
@@ -203,4 +203,40 @@ test('my sessions reads the clock once for every card', async (t) => {
     'first | Waiting for a partner | Remove session',
     'second | Waiting for a partner | Remove session',
   ]]])
+})
+
+const text = (html: string) => html.replace(/<[^>]*>/g, '')
+
+for (const [name, row, title, body, buttons] of [
+  ['a host with a booking', entry('booked', 1440, { partner: 'Sam' }), 'Remove this session?',
+    'Your Coding session on Wed, Jan 16, 2030, 12:00 UTC will be removed. Sam’s booking will also be canceled, and we’ll email you both.',
+    ['Keep session', 'Remove session']],
+  ['a host without a booking', { ...entry('open', 1440), kind: 'Behavioral' }, 'Remove this session?',
+    'Your Behavioral session on Wed, Jan 16, 2030, 12:00 UTC will be removed, and members will no longer be able to book it.',
+    ['Keep session', 'Remove session']],
+  ['a guest', { ...entry('guest', 1440, { host: false, partner: 'Sam' }), kind: 'System Design' }, 'Cancel your booking?',
+    'Your booking for Sam’s System Design session on Wed, Jan 16, 2030, 12:00 UTC will be canceled, and we’ll email you both.',
+    ['Keep booking', 'Cancel booking']],
+] as [string, Booking, string, string, string[]][]) {
+  test(`my sessions asks ${name} to confirm`, async (t) => {
+    const { html } = await mySessions(t, [row])
+    const [outside, dialog] = html.split(/(?=<dialog)|<\/dialog>/)
+    assert.ok(!outside.includes(`value="${row.id}"`), 'nothing outside the dialog submits this session')
+    const labelled = (attribute: string) => {
+      const id = new RegExp(`^<dialog [^>]*${attribute}="([^"]+)"`).exec(dialog)![1]
+      return text(dialog.split(`id="${id}">`)[1].split(/<\/(?:h2|p)>/)[0])
+    }
+    assert.equal(labelled('aria-labelledby'), title)
+    assert.equal(labelled('aria-describedby'), body)
+    assert.deepEqual([...dialog.matchAll(/<button.*?<\/button>/g)].map(([button]) => text(button)), buttons)
+    assert.ok(dialog.includes(`name="id" value="${row.id}"`))
+    assert.ok(dialog.includes(`name="booking" value="${row.booking_id ?? ''}"`))
+  })
+}
+
+test('canceled entries have no action or dialog', async (t) => {
+  const { html } = await mySessions(t, [
+    entry('withdrawn', 1440, { withdrawn: true }), entry('canceled', 1440, { host: false, partner: 'Sam', canceled: true }),
+  ])
+  assert.ok(!/<dialog|<form action|<button class="secondary"/.test(html.split('<main')[1]))
 })
