@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { createElement } from 'react'
 import { Pool } from 'pg'
-import { saveFeedback } from '../app/actions'
+import { reportBooking, saveFeedback } from '../app/actions'
 import { FeedbackForm } from '../app/feedback-form'
+import { ReportForm } from '../app/report-form'
 import { installDom } from './dom'
 
 // React checks for a DOM when it loads, so install one first.
@@ -26,17 +27,18 @@ const actor = { id: '00000000-0000-4000-8000-000000000001', email: 'alex@example
 const booking = '00000000-0000-4000-8000-000000000004'
 const tooLong = 'feedback must be between 0 and 1200 characters.'
 
-function setup(t: TestContext, { signedIn = true, available = true, ended = true } = {}) {
+function setup(t: TestContext, { signedIn = true, available = true, ended = true, suspended = false } = {}) {
   const session = { access_token: 'test', refresh_token: 'test', expires_at: Date.now() / 1000 + 3600, user: actor }
   const cookie = { name: 'sb-127-auth-token', value: JSON.stringify(session) }
   t.mock.method(headers, 'cookies', async () => ({ getAll: () => signedIn ? [cookie] : [] }))
   t.mock.method(cache, 'revalidatePath', () => {})
   t.mock.method(globalThis, 'fetch', async () => Response.json(actor))
-  const saved: { outcome: unknown; note: unknown }[] = []
+  const saved: Record<string, unknown>[] = []
   const query = async (sql: string, values: unknown[] = []) => {
     if (sql.includes('insert into peermock.feedback')) saved.push({ outcome: values[2], note: values[3] })
+    if (sql.includes('insert into peermock.reports')) saved.push({ reason: values[3] })
     if (sql.includes('from peermock.bookings')) return { rows: available ? [{ partner: 'sam', ended }] : [] }
-    return { rows: [{ ...actor, approved_at: new Date() }] }
+    return { rows: [{ ...actor, approved_at: new Date(), suspended }] }
   }
   t.mock.method(Pool.prototype, 'query', query)
   t.mock.method(Pool.prototype, 'connect', async () => ({ query, release() {} }))
@@ -112,5 +114,77 @@ test('keeps the typed note, outcome and count on screen with the error', async (
   await new Promise((resolve) => setTimeout(resolve, 20))
   assert.equal(resets, 0)
   assert.deepEqual([...new Set(addresses)], [`/mock/${booking}`])
+  assert.deepEqual(saved, [])
+})
+
+function report(reason: string) {
+  const form = new FormData()
+  form.set('id', booking)
+  form.set('reason', reason)
+  return form
+}
+
+const fullReason = 'a\r\n'.repeat(299) + 'bc'
+const reasonLength = 'report reason must be between 4 and 600 characters.'
+
+for (const [name, reason] of [
+  ['one line break', `${'a'.repeat(300)}\r\n${'b'.repeat(299)}`],
+  ['many line breaks', fullReason],
+]) {
+  test(`accepts a 600-character report reason as a browser submits it: ${name}`, async (t) => {
+    const saved = setup(t)
+    await assert.rejects(reportBooking(null, report(reason)), (error: { digest?: string }) => {
+      assert.equal(error.digest?.split(';')[2], `/mock/${booking}?done=Submitted.`)
+      return true
+    })
+    assert.deepEqual(saved, [{ reason: reason.replaceAll('\r\n', '\n') }])
+    assert.equal(String(saved[0].reason).length, 600)
+  })
+}
+
+for (const [name, options, reason, error] of [
+  ['over the limit', {}, `${fullReason}d`, reasonLength],
+  // The line break counts once here too, so this is three characters.
+  ['too short', {}, 'a\r\nb', reasonLength],
+  ['a session that is no longer available', { available: false }, fullReason, 'This booking is no longer available.'],
+  ['a suspended member', { suspended: true }, fullReason, 'You don’t have permission to perform this action.'],
+  ['a signed-out member', { signedIn: false }, fullReason, 'You’re signed out. Sign in again in another tab, then submit here.'],
+] as const) {
+  test(`returns the report reason with the error and saves nothing: ${name}`, async (t) => {
+    const saved = setup(t, options)
+    const rejected = JSON.parse(JSON.stringify(await reportBooking(null, report(reason))))
+    assert.deepEqual(rejected, { error, draft: { reason: reason.replaceAll('\r\n', '\n') } })
+    assert.deepEqual(saved, [])
+  })
+}
+
+test('keeps the typed reason in the open report section, and the error off the feedback form', async (t) => {
+  const saved = setup(t)
+  Object.assign(window, { history: { replaceState() {} } })
+  const root = createRoot(container as never)
+  t.after(() => flushSync(() => root.unmount()))
+  flushSync(() => root.render([
+    createElement(FeedbackForm, { key: 'feedback', id: booking, outcome: '', note: '' }),
+    createElement(ReportForm, { key: 'report', id: booking }),
+  ]))
+  const [details] = container.all('details')
+  const [feedback, form] = container.all('form')
+  const [note, reason] = container.all('textarea')
+  let resets = 0
+  Object.assign(form, { reset: () => { resets++ } })
+  const alert = (within: typeof form) => within.all('p').find((item) => item.attributes.get('role') === 'alert')?.text
+
+  assert.equal(details.attributes.has('open'), false)
+  note.value = 'Unsaved note'
+  for (const typed of ['b\n'.repeat(301), 'c\n'.repeat(302)]) {
+    reason.value = typed
+    flushSync(() => form.dispatch('submit'))
+    assert.equal(alert(form), undefined)
+    for (let wait = 0; wait < 100 && !alert(form); wait++) await new Promise((resolve) => setTimeout(resolve, 5))
+    assert.deepEqual([reason.value, alert(form), details.attributes.has('open')], [typed, reasonLength, true])
+    assert.deepEqual([note.value, alert(feedback)], ['Unsaved note', undefined])
+  }
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(resets, 0)
   assert.deepEqual(saved, [])
 })
