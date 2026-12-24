@@ -17,6 +17,10 @@ export function id(form: FormData, name = 'id') {
   return value
 }
 
+export function pageNumber(value: unknown) {
+  return typeof value === 'string' && /^[1-9]\d{0,5}$/.test(value) ? Number(value) : 1
+}
+
 export function isId(value: string) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
 }

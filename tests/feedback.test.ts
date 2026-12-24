@@ -27,7 +27,7 @@ const actor = { id: '00000000-0000-4000-8000-000000000001', email: 'alex@example
 const booking = '00000000-0000-4000-8000-000000000004'
 const tooLong = 'feedback must be between 0 and 1200 characters.'
 
-function setup(t: TestContext, { signedIn = true, available = true, ended = true, suspended = false, scripted = true } = {}) {
+function setup(t: TestContext, { signedIn = true, available = true, ended = true, suspended = false, scripted = true, existing = [] as readonly string[] } = {}) {
   const session = { access_token: 'test', refresh_token: 'test', expires_at: Date.now() / 1000 + 3600, user: actor }
   const cookie = { name: 'sb-127-auth-token', value: JSON.stringify(session) }
   t.mock.method(headers, 'cookies', async () => ({ getAll: () => signedIn ? [cookie] : [] }))
@@ -38,7 +38,12 @@ function setup(t: TestContext, { signedIn = true, available = true, ended = true
   const saved: Record<string, unknown>[] = []
   const query = async (sql: string, values: unknown[] = []) => {
     if (sql.includes('insert into peermock.feedback')) saved.push({ outcome: values[2], note: values[3] })
-    if (sql.includes('insert into peermock.reports')) saved.push({ reason: values[3] })
+    if (sql.includes('insert into peermock.reports')) {
+      if (existing.length) return { rows: [] }
+      saved.push({ reason: values[3] })
+      return { rows: [{ id: 'new' }] }
+    }
+    if (sql.includes('from peermock.reports')) return { rows: existing.filter((reason) => reason === values[2]) }
     if (sql.includes('from peermock.bookings')) return { rows: available ? [{ partner: 'sam', ended }] : [] }
     return { rows: [{ ...actor, approved_at: new Date(), suspended }] }
   }
@@ -163,6 +168,22 @@ for (const [name, options, reason, error] of [
   })
 }
 
+const duplicate = 'This report was not saved again. We already have one from you with exactly this text. If you have something new to add, change the text first.'
+const earlier = 'This report was not saved. We already have an earlier report from you for this session, so we can’t add another right now.'
+
+for (const [name, options, text, error] of [
+  ['the same text', {}, 'No link.\r\nTwice.', duplicate],
+  ['the same text, without scripts', { scripted: false }, 'No link.\r\nTwice.', duplicate],
+  ['new text', {}, 'New details.', earlier],
+] as const) {
+  test(`a repeat report that is not saved keeps the reason and never says Submitted: ${name}`, async (t) => {
+    const saved = setup(t, { ...options, existing: ['No link.\nTwice.'] })
+    const rejected = await reportBooking(null, report(text))
+    assert.deepEqual(rejected, { error, draft: { reason: text.replaceAll('\r\n', '\n') } })
+    assert.deepEqual(saved, [])
+  })
+}
+
 const permission = 'You don’t have permission to perform this action.'
 const unavailable = 'This booking is no longer available.'
 const early = 'You can leave feedback after the session ends.'
@@ -179,6 +200,7 @@ for (const [kind, name, options, error] of [
   ['report', 'a signed-out member', { signedIn: false }, null],
   ['report', 'a suspended member', { suspended: true }, permission],
   ['report', 'a session that is no longer available', { available: false }, unavailable],
+  ['report', 'an earlier report with other text', { existing: ['Other text.'] }, earlier],
 ] as const) {
   test(`redirects a ${kind} form sent without scripts and saves nothing: ${name}`, async (t) => {
     const saved = setup(t, { ...options, scripted: false })

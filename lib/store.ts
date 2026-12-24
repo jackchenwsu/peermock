@@ -242,8 +242,11 @@ export async function bookingDetail(actor: string, bookingId: string) {
   `, [actor, bookingId])).rows[0]
 }
 
-export async function respond(actor: string, bookingId: string, response: {reason: string} | {outcome: string; note: string}) {
-  await transaction(async (client) => {
+// 'duplicate' means that nothing was written because this member already sent the same report.
+export async function respond(
+  actor: string, bookingId: string, response: {reason: string} | {outcome: string; note: string},
+): Promise<'saved' | 'duplicate'> {
+  return transaction(async (client) => {
     await requireMember(actor, client)
     const { rows: [booking] } = await client.query<{ partner: string; ended: boolean }>(`
       select case when s.host_id=$1 then b.guest_id else s.host_id end as partner,
@@ -253,17 +256,23 @@ export async function respond(actor: string, bookingId: string, response: {reaso
     `, [actor, bookingId])
     if (!booking) throw new InputError('This booking is no longer available.')
     if ('reason' in response) {
-      await client.query(`
+      const { rows: [written] } = await client.query(`
         insert into peermock.reports (booking_id,reporter_id,subject_id,reason) values ($1,$2,$3,$4)
-        on conflict (booking_id,reporter_id) do nothing
+        on conflict do nothing returning id
       `, [bookingId, actor, booking.partner, response.reason])
-      return
+      if (written) return 'saved'
+      const { rows: [same] } = await client.query(`
+        select id from peermock.reports where booking_id=$1 and reporter_id=$2 and reason=$3
+      `, [bookingId, actor, response.reason])
+      if (same) return 'duplicate'
+      throw new InputError('This report was not saved. We already have an earlier report from you for this session, so we can’t add another right now.')
     }
     if (!booking.ended) throw new InputError('You can leave feedback after the session ends.')
     await client.query(`
       insert into peermock.feedback (booking_id,author_id,outcome,note) values ($1,$2,$3,$4)
       on conflict (booking_id,author_id) do update set outcome=excluded.outcome,note=excluded.note
     `, [bookingId, actor, response.outcome, response.note])
+    return 'saved'
   })
 }
 
@@ -284,18 +293,25 @@ export async function suspend(actor: string, subject: string) {
   })
 }
 
-export async function adminData(actor: string) {
+export const reportsPerPage = 25
+
+// A page past the end shows the last one, so resolving its only report never leaves an empty page.
+export async function adminData(actor: string, reportsPage = 1) {
   await requireMember(actor, undefined, true)
   const [applications, reports, slots, metrics] = await Promise.all([
     db().query<Application>(`
       select a.*,m.nickname from peermock.applications a join peermock.members m on m.id=a.member_id
       where a.status='pending' and not m.suspended order by a.submitted_at limit 100
     `),
-    db().query<{id: string; subject_id: string; reporter: string; subject: string; reason: string}>(`
-      select r.id,r.subject_id,a.nickname as reporter,p.nickname as subject,r.reason from peermock.reports r
+    db().query<{id: string; subject_id: string; reporter: string; subject: string; reason: string; created_at: Date; total: number; page: number}>(`
+      select r.id,r.subject_id,a.nickname as reporter,p.nickname as subject,r.reason,r.created_at,r.total,r.page from (
+        select *,(count(*) over ())::int as total,
+          ((row_number() over (order by created_at,id)-1)/$2+1)::int as page
+        from peermock.reports where resolved_at is null
+      ) r
       join peermock.members a on a.id=r.reporter_id join peermock.members p on p.id=r.subject_id
-      where r.resolved_at is null order by r.created_at limit 100
-    `),
+      where r.page=least($1::int,(r.total-1)/$2+1) order by r.created_at,r.id
+    `, [reportsPage, reportsPerPage]),
     db().query<Slot>(`
       select s.id,s.starts_at,s.kind,m.nickname from peermock.slots s join peermock.members m on m.id=s.host_id
       where s.withdrawn_at is null and s.starts_at>clock_timestamp() order by s.starts_at limit 100
@@ -321,5 +337,9 @@ export async function adminData(actor: string) {
         (select count(*) from peermock.notifications where failed_at is not null)::int as mail_failed
     `),
   ])
-  return { applications: applications.rows, reports: reports.rows, slots: slots.rows, metrics: metrics.rows[0] }
+  const { total, page } = reports.rows[0] ?? { total: 0, page: 1 }
+  return {
+    applications: applications.rows, reports: reports.rows, slots: slots.rows, metrics: metrics.rows[0],
+    openReports: { total, page, pages: Math.max(1, Math.ceil(total / reportsPerPage)) },
+  }
 }

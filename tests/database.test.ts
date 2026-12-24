@@ -2,9 +2,13 @@ import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { Client } from 'pg'
+import { moderate } from '../app/actions'
 import { db } from '../lib/db'
 import * as store from '../lib/store'
 import { GET as sendNotifications } from '../app/api/cron/route'
+
+// The module object itself, so the mock reaches the action.
+const headers = require('next/headers')
 
 const adminUrl = process.env.PEERMOCK_TEST_ADMIN_URL
 
@@ -255,5 +259,96 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
         }
       })
     }
+  })
+
+  // Two members with a past session. Its bookings are created directly, because sessions can only be booked ahead.
+  const pair = async () => {
+    const actors = [randomUUID(), randomUUID()]
+    for (const actor of actors) {
+      await admin.query('insert into auth.users (id,email) values ($1,$2)', [actor, `${actor}@example.test`])
+      await admin.query("insert into peermock.members (id,nickname,approved_at) values ($1,'Member',now())", [actor])
+    }
+    return actors
+  }
+  const pastBooking = async (host: string, guest: string) => (await admin.query<{ id: string }>(`
+    with slot as (
+      insert into peermock.slots (host_id,kind,starts_at,meeting_url)
+      values ($1,'Coding',now()-interval '2 hours','https://meet.example.test/past') returning id
+    ) insert into peermock.bookings (slot_id,guest_id) select id,$2 from slot returning id
+  `, [host, guest])).rows[0].id
+
+  await t.test('a report counts as saved only when it is written', async () => {
+    const [partner, reporter] = await pair()
+    const booking = await pastBooking(partner, reporter)
+    const send = (reason: string, actor = reporter) => store.respond(actor, booking, { reason })
+    const stored = async () => (await admin.query('select * from peermock.reports where booking_id=$1 order by created_at,id', [booking])).rows
+
+    await assert.rejects(send('Not mine', host), /no longer available/)
+    assert.deepEqual((await Promise.all([send('No link'), send('No link')])).sort(), ['duplicate', 'saved'])
+    const [first] = await stored()
+    assert.deepEqual([first.reporter_id, first.subject_id, first.reason, first.resolved_at], [reporter, partner, 'No link', null])
+    for (const handled of [false, true]) {
+      if (handled) await admin.query('update peermock.reports set resolved_at=now() where id=$1', [first.id])
+      const before = await stored()
+      assert.equal(await send('No link'), 'duplicate')
+      await assert.rejects(send('New details'), /was not saved\. We already have an earlier report/)
+      assert.deepEqual(await stored(), before)
+    }
+    assert.equal(await send('No link', partner), 'saved')
+    assert.equal((await stored()).length, 2)
+  })
+
+  await t.test('admins can page through every open report in a stable order', async (t) => {
+    await admin.query('update peermock.reports set resolved_at=now() where resolved_at is null')
+    const empty = await store.adminData(reviewer, 3)
+    assert.deepEqual([empty.reports, empty.openReports], [[], { total: 0, page: 1, pages: 1 }])
+
+    const [host, guest] = await pair()
+    const size = store.reportsPerPage
+    for (let index = 0; index <= size * 2; index++) {
+      await admin.query(`
+        insert into peermock.reports (booking_id,reporter_id,subject_id,reason,created_at) values ($1,$2,$3,$4,$5)
+      `, [await pastBooking(host, guest), guest, host, `Report ${index}`, index ? '2026-01-02T03:04:05Z' : '2026-01-03T00:00:00Z'])
+    }
+    const page = async (number: number) => store.adminData(reviewer, number)
+    const pages = [await page(1), await page(2), await page(3)]
+    assert.deepEqual(pages.map(({ reports, openReports }) => [reports.length, openReports]), [
+      [size, { total: size * 2 + 1, page: 1, pages: 3 }],
+      [size, { total: size * 2 + 1, page: 2, pages: 3 }],
+      [1, { total: size * 2 + 1, page: 3, pages: 3 }],
+    ])
+    const ids = pages.flatMap(({ reports }) => reports.map(({ id }) => id))
+    assert.equal(new Set(ids).size, size * 2 + 1)
+    assert.deepEqual(ids.slice(0, -1), ids.slice(0, -1).sort())
+    const [newest] = pages[2].reports
+    assert.deepEqual([newest.reason, newest.created_at.toISOString()], ['Report 0', '2026-01-03T00:00:00.000Z'])
+
+    Object.assign(process.env, { NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:1', NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'test-key' })
+    let actor = guest
+    t.mock.method(globalThis, 'fetch', async () => Response.json({ id: actor }))
+    t.mock.method(headers, 'cookies', async () => {
+      const session = { access_token: 'test', refresh_token: 'test', expires_at: Date.now() / 1000 + 3600, user: { id: actor } }
+      return { getAll: () => [{ name: 'sb-127-auth-token', value: JSON.stringify(session) }] }
+    })
+    const resolve = async (to: RegExp) => {
+      const form = new FormData()
+      for (const [name, value] of Object.entries({ id: newest.id, page: '3', decision: 'resolve' })) form.set(name, value)
+      await assert.rejects(moderate(form), (redirect: { digest?: string }) => {
+        assert.match(redirect.digest?.split(';')[2] ?? '', to)
+        return true
+      })
+    }
+    const all = async () => (await admin.query('select * from peermock.reports where reporter_id=$1 order by id', [guest])).rows
+    const before = await all()
+    await resolve(/^\/admin\?reports=3&error=You%20don/)
+    assert.deepEqual(await all(), before)
+    actor = reviewer
+    await resolve(/^\/admin\?reports=3&done=Report%20updated\.$/)
+    const others = (rows: { id: string }[]) => rows.filter(({ id }) => id !== newest.id)
+    const after = await all()
+    assert.deepEqual(others(after), others(before))
+    assert.ok(after.find(({ id }) => id === newest.id)!.resolved_at)
+    const last = await page(3)
+    assert.deepEqual([last.reports.length, last.openReports], [size, { total: size * 2, page: 2, pages: 2 }])
   })
 })

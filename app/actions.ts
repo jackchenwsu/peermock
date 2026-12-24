@@ -6,7 +6,7 @@ import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { auth, inviteDigest, requireUser, user, validInvite } from '@/lib/auth'
 import { transaction } from '@/lib/db'
-import { id, InputError, kinds, linkedin, loginFlow, loginPath, meetingUrl, text, type Kind } from '@/lib/domain'
+import { id, InputError, kinds, linkedin, loginFlow, loginPath, meetingUrl, pageNumber, text, type Kind } from '@/lib/domain'
 import * as store from '@/lib/store'
 
 function flash(path: string, key: 'error' | 'done', message: string): never {
@@ -149,8 +149,8 @@ function multiline(form: FormData, name: string) {
 
 // A rejection returns the draft to its author, so the page can show it with the error.
 // Plain values only: a page rendered before its scripts load carries the state as JSON.
-// Without scripts the browser gets a new page. For a signed-out member, or once the store rejects,
-// that page has no form to show the draft in, so redirect as the other actions do.
+// Without scripts, redirect with only the error for a signed-out member or once the store rejects.
+// A duplicate report still returns its draft, so the member can add to it.
 async function respond<Draft>(
   form: FormData, draft: Draft, signedOut: string, response: () => Parameters<typeof store.respond>[2],
 ): Promise<Rejected<Draft>> {
@@ -162,7 +162,10 @@ async function respond<Draft>(
     const booking = id(form)
     const values = response()
     const save = () => store.respond(actor.id, booking, values)
-    await (scripted ? save() : perform(`/mock/${booking}`, save))
+    const result = await (scripted ? save() : perform(`/mock/${booking}`, save))
+    if (result === 'duplicate') {
+      throw new InputError('This report was not saved again. We already have one from you with exactly this text. If you have something new to add, change the text first.')
+    }
   } catch (error) {
     if (error instanceof InputError) return { error: error.message, draft }
     throw error
@@ -204,7 +207,9 @@ export async function reviewApplication(form: FormData) {
 
 export async function moderate(form: FormData) {
   const actor = await requireUser()
-  await perform('/admin', async () => {
+  const page = pageNumber(form.get('page'))
+  const path = page > 1 ? `/admin?reports=${page}` : '/admin'
+  await perform(path, async () => {
     const action = form.get('decision')
     if (action === 'suspend') {
       await store.suspend(actor.id, id(form, 'subject'))
@@ -216,7 +221,7 @@ export async function moderate(form: FormData) {
       await client.query('update peermock.reports set resolved_at=now() where id=$1 and resolved_at is null', [id(form)])
     })
   })
-  flash('/admin', 'done', 'Report updated.')
+  flash(path, 'done', 'Report updated.')
 }
 
 export async function rotateInvite() {
