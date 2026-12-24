@@ -1,9 +1,10 @@
 'use server'
 
 import { randomBytes } from 'node:crypto'
+import { revalidatePath } from 'next/cache'
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
-import { auth, inviteDigest, requireUser, validInvite } from '@/lib/auth'
+import { auth, inviteDigest, requireUser, user, validInvite } from '@/lib/auth'
 import { transaction } from '@/lib/db'
 import { id, InputError, isId, kinds, linkedin, loginFlow, loginPath, meetingUrl, text, type Kind } from '@/lib/domain'
 import * as store from '@/lib/store'
@@ -133,19 +134,40 @@ export async function cancelSlot(form: FormData) {
   flash(path, 'done', 'Canceled.')
 }
 
-export async function respondToBooking(form: FormData) {
+export type RejectedFeedback = { error: string; draft: FormData }
+
+// A rejection returns the draft to its author instead of redirecting, so the text never reaches a URL.
+export async function saveFeedback(_previous: RejectedFeedback | null, form: FormData): Promise<RejectedFeedback> {
+  const value = (name: string) => {
+    const entry = form.get(name)
+    return typeof entry === 'string' ? entry : ''
+  }
+  // FormData, because the next save sends this back and the development server logs plain values.
+  const draft = new FormData()
+  draft.set('outcome', value('outcome'))
+  // Browsers submit a line break as CRLF. The field counts it as one character.
+  draft.set('note', value('note').replace(/\r\n?/g, '\n'))
+  try {
+    const actor = await user()
+    if (!actor) throw new InputError('You’re signed out. Sign in again in another tab, then save here.')
+    const outcome = value('outcome')
+    if (!['completed', 'no_show'].includes(outcome)) throw new InputError('Choose a session outcome.')
+    await store.respond(actor.id, id(form), { outcome, note: text(draft, 'note', 'feedback', 1200, 0) })
+  } catch (error) {
+    if (error instanceof InputError) return { error: error.message, draft }
+    throw error
+  }
+  const path = `/mock/${id(form)}`
+  // After a rejection clears the address, the browser would otherwise reuse the page from an earlier save.
+  revalidatePath(path)
+  flash(path, 'done', 'Submitted.')
+}
+
+export async function reportBooking(form: FormData) {
   const actor = await requireUser()
   const code = String(form.get('id') ?? '')
   const path = isId(code) ? `/mock/${code}` : '/community?tab=mine'
-  await perform(path, async () => {
-    if (form.get('response') === 'report') {
-      await store.respond(actor.id, id(form), { reason: text(form, 'reason', 'report reason', 600, 4) })
-      return
-    }
-    const outcome = String(form.get('outcome'))
-    if (!['completed', 'no_show'].includes(outcome)) throw new InputError('Choose a session outcome.')
-    await store.respond(actor.id, id(form), { outcome, note: text(form, 'note', 'feedback', 1200, 0) })
-  })
+  await perform(path, () => store.respond(actor.id, id(form), { reason: text(form, 'reason', 'report reason', 600, 4) }))
   flash(path, 'done', 'Submitted.')
 }
 
