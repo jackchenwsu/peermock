@@ -74,11 +74,26 @@ export class Element extends Node {
   }
 }
 
+// A textarea reports every line break as \n, whatever its default value holds.
+class Textarea extends Element {
+  constructor() {
+    super('TEXTAREA')
+    let value = ''
+    Object.defineProperty(this, 'value', { get: () => value, set: (text: string) => { value = text.replace(/\r\n?/g, '\n') } })
+  }
+  set defaultValue(text: string) { this.value = text }
+  get form() {
+    let node = this.parentNode
+    while (node && node.tagName !== 'FORM') node = node.parentNode
+    return node
+  }
+}
+
 const document = Object.assign(new Node(9, '#document'), {
   activeElement: null,
   // Tells React that this document supports input events.
   oninput: null,
-  createElement: (tag: string) => new Element(tag.toUpperCase()),
+  createElement: (tag: string) => tag === 'textarea' ? new Textarea() : new Element(tag.toUpperCase()),
   createTextNode: (text: string) => new Node(3, '#text', text),
 })
 

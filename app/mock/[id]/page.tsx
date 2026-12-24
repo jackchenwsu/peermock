@@ -5,6 +5,7 @@ import { isId } from '@/lib/domain'
 import { bookingDetail } from '@/lib/store'
 import { respondToBooking } from '../../actions'
 import { LocalTime } from '../../local-time'
+import { NoteField } from '../../note-field'
 import { Frame, Notice, one, type Search } from '../../ui'
 
 export default async function MockPage({ params, searchParams }: {params: Promise<{id: string}>; searchParams: Search}) {
@@ -38,7 +39,7 @@ export default async function MockPage({ params, searchParams }: {params: Promis
         <label>Session outcome<select name="outcome" defaultValue={booking.outcome ?? ''} required>
           <option value="" disabled>Select an outcome</option><option value="completed">Completed</option><option value="no_show">Partner didn’t show</option>
         </select></label>
-        <label>Private feedback for your partner (optional)<textarea name="note" maxLength={1200} defaultValue={booking.note ?? ''} /></label>
+        <NoteField saved={booking.note ?? ''} />
         <button className="secondary">Save feedback</button>
       </form>
     </div>}
