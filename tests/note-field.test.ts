@@ -89,7 +89,7 @@ test('the page describes the note with the counter and submits only the note', a
   // The page renders on the server. With a window, the auth client opens a channel that keeps the test running.
   const { window } = globalThis
   Reflect.deleteProperty(globalThis, 'window')
-  const page = await MockPage({ params: Promise.resolve({ id: actor.id }), searchParams: Promise.resolve({}) })
+  const page = await MockPage({ params: Promise.resolve({ id: actor.id }) })
     .finally(() => { globalThis.window = window })
   const [, feedback, report] = renderToStaticMarkup(page).match(/<form.*?<\/form>/g)!
   const [, attributes, id, value] = /<textarea ([^>]*) aria-describedby="([^"]+)">(.*?)<\/textarea><\/label>/.exec(feedback)!
@@ -100,6 +100,6 @@ test('the page describes the note with the counter and submits only the note', a
   assert.ok(!/aria-live|role=/.test(feedback))
   const names = (form: string) => [...form.matchAll(/ name="([^"]+)"/g)].map((match) => match[1])
   assert.deepEqual(names(feedback), ['id', 'outcome', 'note'])
-  assert.deepEqual(names(report), ['id', 'response', 'reason'])
+  assert.deepEqual(names(report), ['id', 'reason'])
   assert.ok(report.includes('<textarea name="reason" minLength="4" maxLength="600" required=""></textarea>'))
 })

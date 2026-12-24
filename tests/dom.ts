@@ -53,6 +53,7 @@ export class Element extends Node {
     this.dispatch('close')
   }
   focus() {}
+  scrollIntoView() {}
   reset() {}
   setAttribute(name: string, value: string) { this.attributes.set(name, String(value)) }
   removeAttribute(name: string) { this.attributes.delete(name) }
@@ -79,9 +80,11 @@ class Textarea extends Element {
   constructor() {
     super('TEXTAREA')
     let value = ''
+    let initial = ''
     Object.defineProperty(this, 'value', { get: () => value, set: (text: string) => { value = text.replace(/\r\n?/g, '\n') } })
+    // React sets the default again when it renders. Typed text survives that.
+    Object.defineProperty(this, 'defaultValue', { set: (text: string) => { if (text !== initial) this.value = initial = text } })
   }
-  set defaultValue(text: string) { this.value = text }
   get form() {
     let node = this.parentNode
     while (node && node.tagName !== 'FORM') node = node.parentNode
@@ -89,11 +92,32 @@ class Textarea extends Element {
   }
 }
 
+class Option extends Element {
+  selected = false
+  constructor() {
+    super('OPTION')
+    Object.defineProperty(this, 'value', { get: () => this.attributes.get('value') ?? '' })
+  }
+}
+
+class Select extends Element {
+  constructor() {
+    super('SELECT')
+    Object.defineProperty(this, 'value', {
+      get: () => this.options.find((option) => option.selected)?.value ?? '',
+      set: (value: string) => { for (const option of this.options ?? []) option.selected = option.value === value },
+    })
+  }
+  get options() { return this.all('option') as Option[] }
+}
+
+const elements: Record<string, new () => Element> = { textarea: Textarea, option: Option, select: Select }
+
 const document = Object.assign(new Node(9, '#document'), {
   activeElement: null,
   // Tells React that this document supports input events.
   oninput: null,
-  createElement: (tag: string) => tag === 'textarea' ? new Textarea() : new Element(tag.toUpperCase()),
+  createElement: (tag: string) => elements[tag] ? new elements[tag]() : new Element(tag.toUpperCase()),
   createTextNode: (text: string) => new Node(3, '#text', text),
 })
 
@@ -101,7 +125,9 @@ const document = Object.assign(new Node(9, '#document'), {
 class FormDataOfForm extends FormData {
   constructor(form?: Element) {
     super()
-    for (const { name, value } of form?.all('input') ?? []) this.append(name, value)
+    for (const tag of ['input', 'select', 'textarea']) {
+      for (const field of form?.all(tag) ?? []) this.append(field.name || field.attributes.get('name')!, field.value)
+    }
   }
 }
 
