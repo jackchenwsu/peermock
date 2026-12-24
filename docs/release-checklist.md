@@ -20,10 +20,10 @@ If the two open demo sessions are missing, they have [expired](#if-the-demo-sess
 
 - [ ] **Alex:** select **Publish a session**. Publish a Behavioral session that starts in about three minutes, with the meeting link `https://meet.example.test/soon`. **My sessions** opens with "Session published."
 - [ ] **Alex:** publish a Coding session three days from now, with the topic `Release check 1` and the meeting link `https://meet.example.test/release`. Use a new number each time you repeat the checklist, so you can tell its cards from older ones.
-- [ ] **Alex:** both are under **Upcoming**, soonest first. Each says **Waiting for a partner** and has a **Remove session** button.
+- [ ] **Alex:** both sessions are under **Upcoming**, soonest first, so the Behavioral session is before the Coding session. The Coding session says **Waiting for a partner** and has a **Remove session** button. The Behavioral session shows the same until it starts.
 - [ ] **Sam:** the Coding session is in **Find a session** with Alex's name and the topic. The meeting link is not shown.
 
-If you see "You already have a session or booking at this time.", choose a start time at least an hour away from that member's other sessions. If you are repeating the checklist within an hour, skip the Behavioral session and use the earlier one.
+If you see "You already have a session or booking at this time.", choose a start time at least an hour away from that member's other sessions. If the Behavioral session from an earlier run started less than an hour ago, use it instead of publishing another. It says **In progress** and has no **Remove session** button.
 
 ## Book and view the details
 
@@ -59,7 +59,7 @@ The dialogs say PeerMock will email both members. The local setup does not send 
 
 ## Check the groups in My sessions
 
-- [ ] **Alex:** once the Behavioral session has started, reload. It says **In progress**, has no **Remove session** button and is still under **Upcoming**. A session moves to **Past and canceled** 60 minutes after it starts.
+- [ ] **Alex:** once the Behavioral session has started, reload. It says **In progress**, has no **Remove session** button and is still under **Upcoming**. If it started 60 minutes ago or more, look under **Past and canceled** instead, where it says **Session ended**.
 - [ ] **Alex:** **Past and canceled** lists the latest start time first, so the canceled `Release check 1` session is above the past `Teamwork` session.
 
 ## Remove as an admin
