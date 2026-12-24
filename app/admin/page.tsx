@@ -3,6 +3,7 @@ import { cookies } from 'next/headers'
 import { requireUser } from '@/lib/auth'
 import { adminData, member } from '@/lib/store'
 import { cancelSlot, moderate, reviewApplication, rotateInvite } from '../actions'
+import { CancelDialog } from '../cancel-dialog'
 import { LocalTime } from '../local-time'
 import { Frame, Notice, one, type Search } from '../ui'
 
@@ -67,10 +68,9 @@ export default async function Admin({ searchParams }: {searchParams: Search}) {
       {!slots.length && <p>No upcoming sessions.</p>}
       <div className="cards">{slots.map((slot) => <article key={slot.id} className="panel card">
         <h3>{slot.kind} · {slot.nickname}</h3><p><LocalTime iso={slot.starts_at.toISOString()} /></p>
-        <form action={cancelSlot}>
-          <input type="hidden" name="id" value={slot.id} /><input type="hidden" name="admin" value="true" />
-          <button className="secondary">Remove session</button>
-        </form>
+        <div className="actions">
+          <CancelDialog admin action={cancelSlot} id={slot.id} host={slot.nickname} kind={slot.kind} iso={slot.starts_at.toISOString()} />
+        </div>
       </article>)}</div>
     </section>
   </Frame>

@@ -4,9 +4,9 @@ import { requireUser } from '@/lib/auth'
 import { kinds } from '@/lib/domain'
 import { latestApplication, member, myBookings, openSlots, type Application, type Booking, type Member } from '@/lib/store'
 import { bookSlot, cancelSlot, submitProfile } from '../actions'
+import { CancelDialog } from '../cancel-dialog'
 import { LocalTime, PublishForm } from '../local-time'
 import { Frame, Notice, one, type Search } from '../ui'
-import { CancelDialog } from './cancel-dialog'
 
 function Profile({ current, latest, needsInvite }: {current?: Member; latest?: Application; needsInvite: boolean}) {
   if (current?.suspended) return <section className="narrow"><h1>Account suspended</h1><p>Contact a community admin if you have questions.</p></section>
