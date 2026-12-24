@@ -127,4 +127,133 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
     await sendNotifications(request())
     assert.deepEqual(sent.slice(firstKeys.length).map(({key}) => key).sort(), firstKeys)
   })
+
+  await t.test('a host removes a session only with the booking they were shown', async (t) => {
+    const [owner, guestA, guestB] = Array.from({length: 3}, () => randomUUID())
+    for (const actor of [owner, guestA, guestB]) {
+      await admin.query('insert into auth.users (id,email) values ($1,$2)', [actor, `${actor}@example.test`])
+      await admin.query("insert into peermock.members (id,nickname,approved_at) values ($1,'Member',now())", [actor])
+    }
+    const changed = { message: 'This session changed since you opened the page. Check the details and confirm again.' }
+    const notYours = /doesn’t belong to you/
+    const open = async () => {
+      await store.publish(owner, slot)
+      return (await store.openSlots(guestA, [])).find(({ host_id }) => host_id === owner)!.id
+    }
+    const state = async (id: string) => ({
+      slot: (await admin.query('select * from peermock.slots where id=$1', [id])).rows[0],
+      bookings: (await admin.query('select * from peermock.bookings where slot_id=$1 order by id', [id])).rows,
+      notifications: (await admin.query(`select n.* from peermock.notifications n
+        join peermock.bookings b on b.id=n.ref_id where b.slot_id=$1 order by n.id`, [id])).rows,
+    })
+    const refused = async (actor: string, id: string, booking: string | null, error: typeof changed | RegExp) => {
+      const before = await state(id)
+      await assert.rejects(store.cancel(actor, id, booking), error)
+      assert.deepEqual(await state(id), before)
+    }
+    const assertRemoved = async (id: string, booking: string | null) => {
+      const { slot, bookings, notifications } = await state(id)
+      assert.ok(slot.withdrawn_at)
+      assert.ok(bookings.every(({ canceled_at }) => canceled_at))
+      if (booking) {
+        const canceled = notifications.filter(({ kind, ref_id }) => kind === 'canceled' && ref_id === booking)
+        assert.equal(canceled.length, 2)
+        assert.equal(new Set(canceled.map(({ member_id }) => member_id)).size, 2)
+      }
+    }
+
+    await t.test('described none, now booked', async () => {
+      const id = await open()
+      const booking = await store.claim(guestA, id)
+      await refused(owner, id, null, changed)
+      await refused(outsider, id, null, /permission to perform/)
+      await refused(guestB, id, null, notYours)
+      await refused(guestB, id, booking, notYours)
+      await store.cancel(owner, id, booking)
+      await assertRemoved(id, booking)
+      await refused(owner, id, booking, notYours)
+    })
+
+    for (const [name, next] of [['another guest', guestB], ['the same guest', guestA]]) {
+      await t.test(`described one booking, now booked again by ${name}`, async () => {
+        const id = await open()
+        const old = await store.claim(guestA, id)
+        await store.cancel(guestA, id, old)
+        const current = await store.claim(next, id)
+        await refused(owner, id, old, changed)
+        await refused(owner, id, null, changed)
+        await refused(guestA, id, old, notYours)
+        await store.cancel(owner, id, current)
+        await assertRemoved(id, current)
+      })
+    }
+
+    await t.test('described a booking that was canceled, now none', async () => {
+      const id = await open()
+      const old = await store.claim(guestA, id)
+      await store.cancel(guestA, id, old)
+      const { notifications } = await state(id)
+      await store.cancel(owner, id, old)
+      await assertRemoved(id, old)
+      assert.deepEqual((await state(id)).notifications, notifications)
+    })
+
+    await t.test('the admin page removes whatever is booked, but not from My sessions', async () => {
+      const id = await open()
+      const booking = await store.claim(guestA, id)
+      await store.cancel(reviewer, id, null, true)
+      await assertRemoved(id, booking)
+
+      await admin.query('update peermock.members set admin=true where id=$1', [owner])
+      const own = await open()
+      const theirs = await store.claim(guestA, own)
+      await refused(owner, own, null, changed)
+      await store.cancel(owner, own, null, true)
+      await assertRemoved(own, theirs)
+    })
+
+    // Hold the lock that both transactions need, so they queue in a known order.
+    const waiting = async (count: number) => {
+      for (let attempt = 0; attempt < 200; attempt++) {
+        const { rows: [{ queued }] } = await admin.query(`select count(*)::int as queued from pg_locks
+          where locktype='advisory' and classid=20261207 and objid=1 and not granted`)
+        if (queued === count) return
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      }
+      assert.fail(`Expected ${count} waiting transactions`)
+    }
+    for (const first of ['claim', 'removal']) {
+      await t.test(`a removal racing a claim, ${first} first`, async () => {
+        const id = await open()
+        const run = { claim: () => store.claim(guestA, id), removal: () => store.cancel(owner, id, null) }
+        const order = first === 'claim' ? [run.claim, run.removal] : [run.removal, run.claim]
+        await admin.query('select pg_advisory_lock(20261207, 1)')
+        const attempts: Promise<PromiseSettledResult<string | void>[]>[] = []
+        try {
+          for (const [index, start] of order.entries()) {
+            attempts.push(Promise.allSettled([start()]))
+            await waiting(index + 1)
+          }
+        } finally {
+          await admin.query('select pg_advisory_unlock(20261207, 1)')
+        }
+        const [[winner], [late]] = await Promise.all(attempts)
+        assert.equal(winner.status, 'fulfilled')
+        assert.ok(late.status === 'rejected')
+        const { slot, bookings, notifications } = await state(id)
+        if (first === 'claim') {
+          assert.equal(late.reason.message, changed.message)
+          assert.equal(slot.withdrawn_at, null)
+          assert.equal(bookings.length, 1)
+          assert.equal(bookings[0].canceled_at, null)
+          assert.ok(notifications.every(({ kind }) => kind !== 'canceled'))
+          await store.cancel(owner, id, bookings[0].id)
+        } else {
+          assert.match(late.reason.message, /no longer available/)
+          assert.ok(slot.withdrawn_at)
+          assert.deepEqual([bookings, notifications], [[], []])
+        }
+      })
+    }
+  })
 })
