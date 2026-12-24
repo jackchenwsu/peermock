@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { cookies } from 'next/headers'
 import { requireUser } from '@/lib/auth'
 import { kinds } from '@/lib/domain'
-import { latestApplication, member, myBookings, openSlots, type Application, type Member } from '@/lib/store'
+import { latestApplication, member, myBookings, openSlots, type Application, type Booking, type Member } from '@/lib/store'
 import { bookSlot, cancelSlot, submitProfile } from '../actions'
 import { LocalTime, PublishForm } from '../local-time'
 import { Frame, Notice, one, type Search } from '../ui'
@@ -58,27 +58,42 @@ export default async function Community({ searchParams }: {searchParams: Search}
     </section>
   } else if (tab === 'mine') {
     const bookings = await myBookings(actor.id)
+    // One reading of the clock, so every card is grouped and rendered against the same moment.
+    const now = Date.now()
+    const hasEnded = (slot: Booking) => slot.starts_at.getTime() + 3600000 <= now
+    const upcoming: Booking[] = []
+    const past: Booking[] = []
+    for (const slot of bookings) {
+      const canceled = slot.withdrawn_at || slot.canceled_at
+      ;(canceled || hasEnded(slot) ? past : upcoming).push(slot)
+    }
+    upcoming.sort((a, b) => a.starts_at.getTime() - b.starts_at.getTime())
+    past.sort((a, b) => b.starts_at.getTime() - a.starts_at.getTime())
+    const groups = [{ heading: 'Upcoming', slots: upcoming }, { heading: 'Past and canceled', slots: past }]
     content = <section>
       <div className="heading"><h1>My sessions</h1><Link className="button" href="/community?tab=publish">Publish a session</Link></div>
       {!bookings.length && <div className="empty">You haven’t published or booked a session yet. <Link href="/community">Browse open sessions</Link></div>}
-      <div className="cards">{bookings.map((slot) => {
-        const canceled = slot.withdrawn_at || slot.canceled_at
-        const future = slot.starts_at.getTime() > Date.now()
-        const activeBooking = slot.booking_id && !canceled
-        return <article className="panel card" key={slot.booking_id ?? slot.id}>
-          <p className="kind">{slot.kind}</p><h2><LocalTime iso={slot.starts_at.toISOString()} /></h2>
-          <p>{canceled ? 'Canceled' : activeBooking ? `Partner · ${slot.partner}` : future ? 'Waiting for a partner' : 'Session ended'}</p>
-          {slot.topic && <p>{slot.topic}</p>}
-          <div className="actions">
-            {activeBooking && <Link className="button secondary" href={`/mock/${slot.booking_id}`}>Session details</Link>}
-            {future && !canceled && <form action={cancelSlot}>
-              <input type="hidden" name="id" value={slot.id} />
-              <input type="hidden" name="booking" value={slot.booking_id ?? ''} />
-              <button className="secondary">{slot.host_id === actor.id ? 'Remove session' : 'Cancel booking'}</button>
-            </form>}
-          </div>
-        </article>
-      })}</div>
+      {groups.map(({ heading, slots }) => slots.length > 0 && <section className="section-gap" key={heading}>
+        <h2>{heading}</h2>
+        <div className="cards">{slots.map((slot) => {
+          const canceled = slot.withdrawn_at || slot.canceled_at
+          const future = slot.starts_at.getTime() > now
+          const activeBooking = slot.booking_id && !canceled
+          return <article className="panel card" key={slot.booking_id ?? slot.id}>
+            <p className="kind">{slot.kind}</p><h3><LocalTime iso={slot.starts_at.toISOString()} /></h3>
+            <p>{canceled ? 'Canceled' : activeBooking ? `Partner · ${slot.partner}` : future ? 'Waiting for a partner' : hasEnded(slot) ? 'Session ended' : 'In progress'}</p>
+            {slot.topic && <p>{slot.topic}</p>}
+            <div className="actions">
+              {activeBooking && <Link className="button secondary" href={`/mock/${slot.booking_id}`}>Session details</Link>}
+              {future && !canceled && <form action={cancelSlot}>
+                <input type="hidden" name="id" value={slot.id} />
+                <input type="hidden" name="booking" value={slot.booking_id ?? ''} />
+                <button className="secondary">{slot.host_id === actor.id ? 'Remove session' : 'Cancel booking'}</button>
+              </form>}
+            </div>
+          </article>
+        })}</div>
+      </section>)}
     </section>
   } else {
     const slots = await openSlots(actor.id, filters)
