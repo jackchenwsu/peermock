@@ -1,15 +1,21 @@
 'use client'
 
 import { useActionState, useEffect, useId, useRef, type KeyboardEvent } from 'react'
-import { LocalTime } from '../local-time'
+import { LocalTime } from './local-time'
 
 // The usual system limit between the clicks of a double click.
 const DOUBLE_CLICK_MS = 500
 
-export function CancelDialog({ action, id, booking, hosting, partner, kind, iso }: {
+type Props = {
   action: (form: FormData) => Promise<void>
-  id: string; booking: string | null; hosting: boolean; partner: string | null; kind: string; iso: string
-}) {
+  id: string; kind: string; iso: string
+} & (
+  | { admin?: false; booking: string | null; hosting: boolean; partner: string | null }
+  | { admin: true; host: string }
+)
+
+export function CancelDialog(props: Props) {
+  const { action, id, kind, iso } = props
   const [, submit, pending] = useActionState((_: void, form: FormData) => action(form), undefined)
   const label = useId()
   const trigger = useRef<HTMLButtonElement>(null)
@@ -25,7 +31,8 @@ export function CancelDialog({ action, id, booking, hosting, partner, kind, iso 
     else dialog.current?.close()
   }, [pending])
 
-  const confirm = hosting ? 'Remove session' : 'Cancel booking'
+  const removing = props.admin || props.hosting
+  const confirm = removing ? 'Remove session' : 'Cancel booking'
   // Holding Enter would otherwise press keep and the opening button in turn.
   const ignoreHeldEnter = (event: KeyboardEvent) => { if (event.repeat && event.key === 'Enter') event.preventDefault() }
   const time = <LocalTime iso={iso} />
@@ -55,16 +62,20 @@ export function CancelDialog({ action, id, booking, hosting, partner, kind, iso 
         event.preventDefault()
         if (!pending) (document.activeElement === keep.current ? remove : keep).current?.focus()
       }}>
-      <h2 id={`${label}-title`}>{hosting ? 'Remove this session?' : 'Cancel your booking?'}</h2>
-      <p id={`${label}-body`}>{!hosting ? <>Your booking for {partner}’s {kind} session on {time} will be canceled, and we’ll email you both.</>
-        : booking ? <>Your {kind} session on {time} will be removed. {partner}’s booking will also be canceled, and we’ll email you both.</>
+      <h2 id={`${label}-title`}>{removing ? 'Remove this session?' : 'Cancel your booking?'}</h2>
+      <p id={`${label}-body`}>{props.admin
+        // The admin page doesn't load bookings, so this has to be true with or without one.
+        ? <>{props.host}’s {kind} session on {time} will be removed. If someone has booked it, their booking will also be canceled, and we’ll email both them and the host.</>
+        : !props.hosting ? <>Your booking for {props.partner}’s {kind} session on {time} will be canceled, and we’ll email you both.</>
+        : props.booking ? <>Your {kind} session on {time} will be removed. {props.partner}’s booking will also be canceled, and we’ll email you both.</>
         : <>Your {kind} session on {time} will be removed, and members will no longer be able to book it.</>}</p>
-      <p className="hint preview" role="status">{pending && (hosting ? 'Removing session…' : 'Canceling booking…')}</p>
+      <p className="hint preview" role="status">{pending && (removing ? 'Removing session…' : 'Canceling booking…')}</p>
       <form action={submit} className="actions">
         <input type="hidden" name="id" value={id} />
-        <input type="hidden" name="booking" value={booking ?? ''} />
+        {props.admin ? <input type="hidden" name="admin" value="true" />
+          : <input type="hidden" name="booking" value={props.booking ?? ''} />}
         <button ref={keep} type="button" className="secondary" disabled={pending} onClick={() => dialog.current?.close()}>
-          {hosting ? 'Keep session' : 'Keep booking'}
+          {removing ? 'Keep session' : 'Keep booking'}
         </button>
         <button ref={remove} className="danger" disabled={pending}>{confirm}</button>
       </form>

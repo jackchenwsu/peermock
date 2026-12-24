@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
-import { createElement } from 'react'
-import { CancelDialog } from '../app/community/cancel-dialog'
+import { Children, createElement, isValidElement, type ComponentProps, type ReactElement, type ReactNode } from 'react'
+import { Pool } from 'pg'
+import { cancelSlot } from '../app/actions'
+import Admin from '../app/admin/page'
+import { CancelDialog } from '../app/cancel-dialog'
 import { installDom, type Element } from './dom'
 
 // React checks for a DOM when it loads, so install one first.
@@ -9,12 +12,52 @@ const container = installDom()
 const { flushSync } = require('react-dom') as typeof import('react-dom')
 const { createRoot } = require('react-dom/client') as typeof import('react-dom/client')
 
+// The module object itself, so the mocked cookies reach the page.
+const headers = require('next/headers')
+
+Object.assign(process.env, {
+  NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:1', NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'test-key',
+  DATABASE_URL: 'postgresql://127.0.0.1:1/unused',
+})
+
+type Props = ComponentProps<typeof CancelDialog>
+
+function dialogs(node: ReactNode): ReactElement<Props>[] {
+  return Children.toArray(node).flatMap((child) => !isValidElement<{ children?: ReactNode }>(child) ? []
+    : child.type === CancelDialog ? [child as ReactElement<Props>] : dialogs(child.props.children))
+}
+
+// The dialog as the admin page sets it up for one upcoming session.
+async function adminProps(t: TestContext) {
+  const actor = { id: '00000000-0000-4000-8000-000000000001', email: 'admin@example.test' }
+  const session = { access_token: 'test', refresh_token: 'test', expires_at: Date.now() / 1000 + 3600, user: actor }
+  const cookie = { name: 'sb-127-auth-token', value: JSON.stringify(session) }
+  t.mock.method(headers, 'cookies', async () => ({ get: () => undefined, getAll: () => [cookie] }))
+  t.mock.method(globalThis, 'fetch', async () => Response.json(actor))
+  t.mock.method(Pool.prototype, 'query', async (sql: string) => {
+    if (sql.includes('from peermock.members where id=$1')) return { rows: [{ ...actor, admin: true, approved_at: new Date() }] }
+    if (sql.includes('as pending')) return { rows: [{}] }
+    if (!sql.includes('from peermock.slots')) return { rows: [] }
+    return { rows: [{ id: 'slot', kind: 'Coding', nickname: 'Alex', starts_at: new Date('2030-01-16T12:00:00.000Z') }] }
+  })
+  // The page renders on the server. With a window, the auth client opens a channel that keeps the test running.
+  const { window } = globalThis
+  Reflect.deleteProperty(globalThis, 'window')
+  const found = dialogs(await Admin({ searchParams: Promise.resolve({}) }).finally(() => { globalThis.window = window }))
+  assert.equal(found.length, 1)
+  assert.equal(found[0].props.action, cancelSlot)
+  return found[0].props
+}
+
 // React finishes effects and form actions over a few turns of the event loop.
 async function settle() {
   for (let turn = 0; turn < 10; turn++) await new Promise((resolve) => setImmediate(resolve))
 }
 
-async function mount(t: TestContext, hosting = false) {
+const mine = (hosting: boolean): Props =>
+  ({ action: cancelSlot, id: 'slot', booking: 'booking', partner: 'Sam', kind: 'Coding', iso: '2030-01-16T12:00:00.000Z', hosting })
+
+async function mount(t: TestContext, props: Props = mine(false)) {
   const zone = process.env.TZ
   process.env.TZ = 'America/Los_Angeles'
   const sent: [string, FormDataEntryValue][][] = []
@@ -26,11 +69,11 @@ async function mount(t: TestContext, hosting = false) {
     else process.env.TZ = zone
   })
   flushSync(() => root.render(createElement(CancelDialog, {
+    ...props,
     action: (form) => {
       sent.push([...form])
       return new Promise<void>((resolve) => { answer = resolve })
     },
-    id: 'slot', booking: 'booking', partner: 'Sam', kind: 'Coding', iso: '2030-01-16T12:00:00.000Z', hosting,
   })))
   const [trigger, keep, confirm] = container.all('button')
   const [dialog] = container.all('dialog')
@@ -79,7 +122,7 @@ test('opening, keeping and dismissing submit nothing', async (t) => {
 })
 
 test('confirming submits the original values once and holds the dialog until the answer', async (t) => {
-  const { open, isOpen, press, finish, dialog, keep, confirm, sent } = await mount(t, true)
+  const { open, isOpen, press, finish, dialog, keep, confirm, sent } = await mount(t, mine(true))
   open()
   await press()
   await press()
@@ -95,10 +138,30 @@ test('confirming submits the original values once and holds the dialog until the
   assert.equal(sent.length, 1)
 })
 
-for (const hosting of [true, false]) {
-  const who = hosting ? 'host' : 'guest'
+test('the admin page names the host, type and local time and submits its original values once', async (t) => {
+  const { open, isOpen, press, finish, keep, confirm, dialog, sent } = await mount(t, await adminProps(t))
+  assert.equal(dialog.all('h2')[0].text, 'Remove this session?')
+  assert.equal(dialog.all('p')[0].text, 'Alex’s Coding session on Wed, Jan 16, 2030, 04:00 PST will be removed. '
+    + 'If someone has booked it, their booking will also be canceled, and we’ll email both them and the host.')
+  assert.deepEqual([keep.text, confirm.text], ['Keep session', 'Remove session'])
+  open()
+  flushSync(() => keep.dispatch('click'))
+  assert.ok(!isOpen())
+  open()
+  assert.equal(dialog.attributes.get('closedby'), 'closerequest')
+  assert.equal(dialog.dispatch('cancel'), true)
+  await settle()
+  assert.deepEqual(sent, [])
+  await press()
+  await press()
+  await finish()
+  assert.deepEqual(sent, [[['id', 'slot'], ['admin', 'true']]])
+})
 
-  test(`the clicks that open the dialog cannot confirm or close it for a ${who}`, async (t) => {
+for (const [who, props] of [
+  ['host', async () => mine(true)], ['guest', async () => mine(false)], ['admin', adminProps],
+] as [string, (t: TestContext) => Promise<Props>][]) {
+  test(`the clicks that open the dialog cannot confirm or close it: ${who}`, async (t) => {
     // Each entry is [detail, time]. The first click opens the dialog and the rest land inside it.
     const sequences = {
       double: [[1, 1000], [2, 1100]],
@@ -109,7 +172,7 @@ for (const hosting of [true, false]) {
     }
     for (const [name, [[detail, time], ...rest]] of Object.entries(sequences)) {
       await t.test(name, async (t) => {
-        const { trigger, keep, confirm, click, isOpen, sent, finish } = await mount(t, hosting)
+        const { trigger, keep, confirm, click, isOpen, sent, finish } = await mount(t, await props(t))
         for (const button of [confirm, keep]) {
           await click(trigger, detail, time)
           for (const [detail, time] of rest) await click(button, detail, time)
@@ -125,8 +188,8 @@ for (const hosting of [true, false]) {
     }
   })
 
-  test(`a ${who} can confirm from the keyboard straight after opening`, async (t) => {
-    const { trigger, confirm, click, sent, finish } = await mount(t, hosting)
+  test(`the keyboard can confirm straight after opening: ${who}`, async (t) => {
+    const { trigger, confirm, click, sent, finish } = await mount(t, await props(t))
     await click(trigger, 0, 1000)
     await click(confirm, 0, 1100)
     await finish()
