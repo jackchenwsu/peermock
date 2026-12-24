@@ -29,7 +29,7 @@ async function mount(t: TestContext, saved: string) {
   const root = createRoot(container as never)
   t.after(() => flushSync(() => root.unmount()))
   async function render(saved: string) {
-    flushSync(() => root.render(createElement('form', null, createElement(NoteField, { saved }))))
+    flushSync(() => root.render(createElement('form', null, createElement(NoteField, null, saved))))
     await settle()
   }
   await render(saved)

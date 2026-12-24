@@ -4,6 +4,8 @@ import { startTransition, useActionState, useEffect, useRef, type FormEvent } fr
 import type { Rejected } from './actions'
 
 // For a form on a session page that keeps what the member typed when the server rejects it.
+// Its fields set suppressHydrationWarning, because browser extensions change them before React starts.
+// That covers only a field's own attributes, not the elements around it.
 export function useDraftForm<Draft>(
   action: (previous: Rejected<Draft> | null, form: FormData) => Promise<Rejected<Draft> | null>, id: string,
 ) {

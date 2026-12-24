@@ -27,10 +27,12 @@ const actor = { id: '00000000-0000-4000-8000-000000000001', email: 'alex@example
 const booking = '00000000-0000-4000-8000-000000000004'
 const tooLong = 'feedback must be between 0 and 1200 characters.'
 
-function setup(t: TestContext, { signedIn = true, available = true, ended = true, suspended = false } = {}) {
+function setup(t: TestContext, { signedIn = true, available = true, ended = true, suspended = false, scripted = true } = {}) {
   const session = { access_token: 'test', refresh_token: 'test', expires_at: Date.now() / 1000 + 3600, user: actor }
   const cookie = { name: 'sb-127-auth-token', value: JSON.stringify(session) }
   t.mock.method(headers, 'cookies', async () => ({ getAll: () => signedIn ? [cookie] : [] }))
+  // Next.js adds this header when its scripts send a form. A form posted without them has none.
+  t.mock.method(headers, 'headers', async () => new Headers(scripted ? { 'next-action': 'test' } : {}))
   t.mock.method(cache, 'revalidatePath', () => {})
   t.mock.method(globalThis, 'fetch', async () => Response.json(actor))
   const saved: Record<string, unknown>[] = []
@@ -71,6 +73,8 @@ const full = 'a\r\n'.repeat(599) + 'bc'
 for (const [name, options, note, outcome, error] of [
   ['a note over the limit', {}, `${full}d`, 'no_show', tooLong],
   ['no outcome', {}, full, '', 'Choose a session outcome.'],
+  ['a note over the limit, without scripts', { scripted: false }, `${full}d`, 'no_show', tooLong],
+  ['no outcome, without scripts', { scripted: false }, full, '', 'Choose a session outcome.'],
   ['a session that is no longer available', { available: false }, full, 'no_show', 'This booking is no longer available.'],
   ['a session that has not ended', { ended: false }, full, 'no_show', 'You can leave feedback after the session ends.'],
   ['a signed-out member', { signedIn: false }, full, 'no_show', 'You’re signed out. Sign in again in another tab, then save here.'],
@@ -146,6 +150,7 @@ for (const [name, options, reason, error] of [
   ['over the limit', {}, `${fullReason}d`, reasonLength],
   // The line break counts once here too, so this is three characters.
   ['too short', {}, 'a\r\nb', reasonLength],
+  ['over the limit, without scripts', { scripted: false }, `${fullReason}d`, reasonLength],
   ['a session that is no longer available', { available: false }, fullReason, 'This booking is no longer available.'],
   ['a suspended member', { suspended: true }, fullReason, 'You don’t have permission to perform this action.'],
   ['a signed-out member', { signedIn: false }, fullReason, 'You’re signed out. Sign in again in another tab, then submit here.'],
@@ -154,6 +159,34 @@ for (const [name, options, reason, error] of [
     const saved = setup(t, options)
     const rejected = JSON.parse(JSON.stringify(await reportBooking(null, report(reason))))
     assert.deepEqual(rejected, { error, draft: { reason: reason.replaceAll('\r\n', '\n') } })
+    assert.deepEqual(saved, [])
+  })
+}
+
+const permission = 'You don’t have permission to perform this action.'
+const unavailable = 'This booking is no longer available.'
+const early = 'You can leave feedback after the session ends.'
+const send = {
+  feedback: () => saveFeedback(null, draft('Clear plan.')),
+  report: () => reportBooking(null, report('No meeting link.')),
+}
+
+for (const [kind, name, options, error] of [
+  ['feedback', 'a signed-out member', { signedIn: false }, null],
+  ['feedback', 'a suspended member', { suspended: true }, permission],
+  ['feedback', 'a session that is no longer available', { available: false }, unavailable],
+  ['feedback', 'a session that has not ended', { ended: false }, early],
+  ['report', 'a signed-out member', { signedIn: false }, null],
+  ['report', 'a suspended member', { suspended: true }, permission],
+  ['report', 'a session that is no longer available', { available: false }, unavailable],
+] as const) {
+  test(`redirects a ${kind} form sent without scripts and saves nothing: ${name}`, async (t) => {
+    const saved = setup(t, { ...options, scripted: false })
+    await assert.rejects(send[kind](), (failure: { digest?: string }) => {
+      const path = error ? `/mock/${booking}?error=${encodeURIComponent(error)}` : '/login'
+      assert.equal(failure.digest?.split(';')[2], path)
+      return true
+    })
     assert.deepEqual(saved, [])
   })
 }
@@ -180,6 +213,8 @@ test('keeps the typed reason in the open report section, and the error off the f
     reason.value = typed
     flushSync(() => form.dispatch('submit'))
     assert.equal(alert(form), undefined)
+    // The member closes the section while the report is being sent.
+    details.removeAttribute('open')
     for (let wait = 0; wait < 100 && !alert(form); wait++) await new Promise((resolve) => setTimeout(resolve, 5))
     assert.deepEqual([reason.value, alert(form), details.attributes.has('open')], [typed, reasonLength, true])
     assert.deepEqual([note.value, alert(feedback)], ['Unsaved note', undefined])

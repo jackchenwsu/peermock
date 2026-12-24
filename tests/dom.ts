@@ -92,6 +92,12 @@ class Textarea extends Element {
   }
 }
 
+class Details extends Element {
+  constructor() { super('DETAILS') }
+  get open() { return this.attributes.has('open') }
+  set open(open: boolean) { if (open) this.setAttribute('open', ''); else this.removeAttribute('open') }
+}
+
 class Option extends Element {
   selected = false
   constructor() {
@@ -111,7 +117,7 @@ class Select extends Element {
   get options() { return this.all('option') as Option[] }
 }
 
-const elements: Record<string, new () => Element> = { textarea: Textarea, option: Option, select: Select }
+const elements: Record<string, new () => Element> = { details: Details, textarea: Textarea, option: Option, select: Select }
 
 const document = Object.assign(new Node(9, '#document'), {
   activeElement: null,

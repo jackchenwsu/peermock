@@ -10,10 +10,10 @@ export function FeedbackForm({ id, outcome, note }: {id: string; outcome: string
 
   return <form className="stack" {...form}>
     <input type="hidden" name="id" value={id} />
-    <label>Session outcome<select name="outcome" defaultValue={shown.outcome} required>
+    <label>Session outcome<select name="outcome" defaultValue={shown.outcome} required suppressHydrationWarning>
       <option value="" disabled>Select an outcome</option><option value="completed">Completed</option><option value="no_show">Partner didn’t show</option>
     </select></label>
-    <NoteField saved={shown.note} />
+    <NoteField>{shown.note}</NoteField>
     {error}
     <button className="secondary">Save feedback</button>
   </form>

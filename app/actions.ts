@@ -2,7 +2,7 @@
 
 import { randomBytes } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
-import { cookies } from 'next/headers'
+import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { auth, inviteDigest, requireUser, user, validInvite } from '@/lib/auth'
 import { transaction } from '@/lib/db'
@@ -147,15 +147,22 @@ function multiline(form: FormData, name: string) {
   return field(form, name)
 }
 
-// A rejection returns the draft to its author instead of redirecting, so the text never reaches a URL.
+// A rejection returns the draft to its author, so the page can show it with the error.
 // Plain values only: a page rendered before its scripts load carries the state as JSON.
+// Without scripts the browser gets a new page. For a signed-out member, or once the store rejects,
+// that page has no form to show the draft in, so redirect as the other actions do.
 async function respond<Draft>(
   form: FormData, draft: Draft, signedOut: string, response: () => Parameters<typeof store.respond>[2],
 ): Promise<Rejected<Draft>> {
+  // Next.js adds this header when its scripts send the form.
+  const scripted = (await headers()).has('next-action')
+  const actor = scripted ? await user() : await requireUser()
   try {
-    const actor = await user()
     if (!actor) throw new InputError(signedOut)
-    await store.respond(actor.id, id(form), response())
+    const booking = id(form)
+    const values = response()
+    const save = () => store.respond(actor.id, booking, values)
+    await (scripted ? save() : perform(`/mock/${booking}`, save))
   } catch (error) {
     if (error instanceof InputError) return { error: error.message, draft }
     throw error
