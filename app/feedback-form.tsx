@@ -8,7 +8,7 @@ export function FeedbackForm({ id, outcome, note }: {id: string; outcome: string
   const path = `/mock/${id}`
   // Without JavaScript the form posts to this path, and the page comes back with the rejected draft in it.
   const [rejected, save, saving] = useActionState(saveFeedback, null, path)
-  const value = (name: string, saved: string) => String(rejected?.draft.get(name) ?? saved)
+  const shown = rejected?.draft ?? { outcome, note }
 
   const alert = useRef<HTMLParagraphElement>(null)
 
@@ -28,10 +28,10 @@ export function FeedbackForm({ id, outcome, note }: {id: string; outcome: string
 
   return <form className="stack" action={save} onSubmit={submit}>
     <input type="hidden" name="id" value={id} />
-    <label>Session outcome<select name="outcome" defaultValue={value('outcome', outcome)} required>
+    <label>Session outcome<select name="outcome" defaultValue={shown.outcome} required>
       <option value="" disabled>Select an outcome</option><option value="completed">Completed</option><option value="no_show">Partner didn’t show</option>
     </select></label>
-    <NoteField saved={value('note', note)} />
+    <NoteField saved={shown.note} />
     {/* Hidden while saving, so a repeated error is announced again. Browsers apply autoFocus only when the page loads with the error. */}
     {rejected && !saving && <p ref={alert} className="notice error" role="alert" tabIndex={-1} autoFocus>{rejected.error}</p>}
     <button className="secondary">Save feedback</button>

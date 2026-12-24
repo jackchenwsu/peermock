@@ -75,9 +75,10 @@ for (const [name, options, note, outcome, error] of [
 ] as const) {
   test(`returns the draft with the error and saves nothing: ${name}`, async (t) => {
     const saved = setup(t, options)
-    const rejected = await saveFeedback(null, draft(note, outcome))
+    // A page rendered before its scripts load passes the state to the browser as JSON.
+    const rejected = JSON.parse(JSON.stringify(await saveFeedback(null, draft(note, outcome))))
     assert.equal(rejected.error, error)
-    assert.deepEqual(Object.fromEntries(rejected.draft), { outcome, note: note.replaceAll('\r\n', '\n') })
+    assert.deepEqual(rejected.draft, { outcome, note: note.replaceAll('\r\n', '\n') })
     assert.deepEqual(saved, [])
   })
 }

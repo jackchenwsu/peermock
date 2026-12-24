@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
+import { Suspense } from 'react'
 import { requireUser } from '@/lib/auth'
 import { isId } from '@/lib/domain'
 import { bookingDetail } from '@/lib/store'
@@ -16,15 +17,16 @@ export default async function MockPage({ params }: {params: Promise<{id: string}
   if (!booking) notFound()
 
   const ended = booking.starts_at.getTime() + 3600000 <= Date.now()
+  // A date that hydrates differently (#41) must not make React rebuild the page, which would drop a rejected draft.
   return <Frame signedIn member><section className="narrow">
     <div className="subnav"><Link href="/community?tab=mine">Back to my sessions</Link></div>
     <h1>{booking.kind}</h1>
     <PageNotice />
     <div className="panel stack">
-      <h2><LocalTime iso={booking.starts_at.toISOString()} /></h2>
+      <h2><Suspense><LocalTime iso={booking.starts_at.toISOString()} /></Suspense></h2>
       <p>Partner · <strong>{booking.partner}</strong></p>
       <p>{booking.company} · {booking.title}</p>
-      <p className="trust">Professional profile verified · <LocalTime iso={booking.approved_at.toISOString()} /></p>
+      <p className="trust">Professional profile verified · <Suspense><LocalTime iso={booking.approved_at.toISOString()} /></Suspense></p>
       {booking.topic && <p>Practice topic · {booking.topic}</p>}
       <div className="actions">
         <a className="button" href={booking.meeting_url} target="_blank" rel="noreferrer">Open meeting</a>

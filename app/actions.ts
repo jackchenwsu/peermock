@@ -134,25 +134,23 @@ export async function cancelSlot(form: FormData) {
   flash(path, 'done', 'Canceled.')
 }
 
-export type RejectedFeedback = { error: string; draft: FormData }
+export type RejectedFeedback = { error: string; draft: { outcome: string; note: string } }
 
 // A rejection returns the draft to its author instead of redirecting, so the text never reaches a URL.
+// Plain values only: a page rendered before its scripts load carries the state as JSON.
 export async function saveFeedback(_previous: RejectedFeedback | null, form: FormData): Promise<RejectedFeedback> {
   const value = (name: string) => {
     const entry = form.get(name)
     return typeof entry === 'string' ? entry : ''
   }
-  // FormData, because the next save sends this back and the development server logs plain values.
-  const draft = new FormData()
-  draft.set('outcome', value('outcome'))
   // Browsers submit a line break as CRLF. The field counts it as one character.
-  draft.set('note', value('note').replace(/\r\n?/g, '\n'))
+  const draft = { outcome: value('outcome'), note: value('note').replace(/\r\n?/g, '\n') }
+  form.set('note', draft.note)
   try {
     const actor = await user()
     if (!actor) throw new InputError('You’re signed out. Sign in again in another tab, then save here.')
-    const outcome = value('outcome')
-    if (!['completed', 'no_show'].includes(outcome)) throw new InputError('Choose a session outcome.')
-    await store.respond(actor.id, id(form), { outcome, note: text(draft, 'note', 'feedback', 1200, 0) })
+    if (!['completed', 'no_show'].includes(draft.outcome)) throw new InputError('Choose a session outcome.')
+    await store.respond(actor.id, id(form), { outcome: draft.outcome, note: text(form, 'note', 'feedback', 1200, 0) })
   } catch (error) {
     if (error instanceof InputError) return { error: error.message, draft }
     throw error
