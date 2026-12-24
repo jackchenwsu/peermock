@@ -1,9 +1,12 @@
+import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { cookies } from 'next/headers'
 import { requireUser } from '@/lib/auth'
+import { pageNumber } from '@/lib/domain'
 import { adminData, member } from '@/lib/store'
 import { cancelSlot, moderate, reviewApplication, rotateInvite } from '../actions'
 import { CancelDialog } from '../cancel-dialog'
+import { ReportsHeading } from './reports-heading'
 import { LocalTime } from '../local-time'
 import { Frame, Notice, one, type Search } from '../ui'
 
@@ -11,7 +14,9 @@ export default async function Admin({ searchParams }: {searchParams: Search}) {
   const actor = await requireUser()
   const current = await member(actor.id)
   if (!current?.admin || !current.approved_at || current.suspended) notFound()
-  const [{ applications, reports, slots, metrics }, query, jar] = await Promise.all([adminData(actor.id), searchParams, cookies()])
+  const [query, jar] = await Promise.all([searchParams, cookies()])
+  const { applications, reports, openReports, slots, metrics } = await adminData(actor.id, pageNumber(query.reports))
+  const { total, page, pages } = openReports
   const prefix = `${actor.id}:`
   const invite = jar.get('pm_new_invite')?.value
   const rate = (number: number, total: number) => total ? `${Math.round(number / total * 100)}%` : 'N/A'
@@ -52,16 +57,24 @@ export default async function Admin({ searchParams }: {searchParams: Search}) {
       </article>)}</div>
     </section>
     <section className="section-gap">
-      <h2>Open reports</h2>
-      {!reports.length && <p>No open reports.</p>}
+      <ReportsHeading page={page} />
+      <p>{total ? `${total} open ${total === 1 ? 'report' : 'reports'}, oldest first.` : 'No open reports.'}</p>
       <div className="cards">{reports.map((item) => <article key={item.id} className="panel card">
-        <h3>{item.reporter} reported {item.subject}</h3><p className="preserve">{item.reason}</p>
+        <h3>{item.reporter} reported {item.subject}</h3>
+        <p>Submitted <LocalTime iso={item.created_at.toISOString()} /></p>
+        <p className="preserve">{item.reason}</p>
         <form className="actions" action={moderate}>
           <input type="hidden" name="id" value={item.id} /><input type="hidden" name="subject" value={item.subject_id} />
+          <input type="hidden" name="page" value={page} />
           <button name="decision" value="resolve" className="secondary">Mark as resolved</button>
           <button name="decision" value="suspend" className="danger">Suspend reported account</button>
         </form>
       </article>)}</div>
+      {pages > 1 && <nav className="actions section-gap" aria-label="Open reports pages">
+        {page > 1 && <Link className="button secondary" href={`/admin?reports=${page - 1}#reports`}>Previous reports</Link>}
+        <span>Page {page} of {pages}</span>
+        {page < pages && <Link className="button secondary" href={`/admin?reports=${page + 1}#reports`}>Next reports</Link>}
+      </nav>}
     </section>
     <section className="section-gap">
       <h2>Upcoming sessions</h2>
