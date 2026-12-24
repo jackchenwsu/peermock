@@ -199,6 +199,11 @@ export async function cancel(actor: string, slotId: string, bookingId: string | 
     if (!slot || (!asAdmin && slot.host_id !== actor && (slot.guest_id !== actor || slot.booking_id !== bookingId))) {
       throw new InputError('This session has started, was canceled, or doesn’t belong to you.')
     }
+    // Removing a session also cancels its booking, so the host must have been shown that one.
+    // If their booking is gone and nobody else booked, removing does less than they agreed to.
+    if (!asAdmin && slot.host_id === actor && slot.booking_id && slot.booking_id !== bookingId) {
+      throw new InputError('This session changed since you opened the page. Check the details and confirm again.')
+    }
     if (asAdmin || slot.host_id === actor) {
       await client.query('update peermock.slots set withdrawn_at=now() where id=$1', [slotId])
     }
