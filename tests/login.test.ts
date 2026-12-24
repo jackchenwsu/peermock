@@ -149,6 +149,6 @@ test('only the join form explains where the invite code comes from', async (t) =
   ]) {
     const other = await page(new URL(path, 'http://127.0.0.1'))
     assert.ok(other.html.includes(`<h1>${heading}</h1>`))
-    assert.ok(!other.html.includes(hint) && !other.html.includes('aria-describedby'))
+    assert.ok(!other.html.includes(hint) && !other.html.includes(id))
   }
 })
