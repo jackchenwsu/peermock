@@ -40,8 +40,10 @@ Start the local services, then run the test:
 
 ```sh
 npm run setup:local
-npm run smoke:local
+npm_config_update_notifier=false npm run smoke:local
 ```
+
+The `npm_config_update_notifier=false` prefix stops npm from contacting its registry to check for updates before the test starts.
 
 Stop `npm run dev:local` first. The test needs port 3000 and starts its own Next.js server, so it never uses an app that is already running. It stops that server and the browser when it ends, fails or receives Ctrl+C. Supabase keeps running until you use `npm run stop:local`.
 
@@ -50,7 +52,7 @@ The test refuses to start unless the app, authentication, database and Mailpit a
 If you rotated the local invite, sign in as `admin@example.test`, generate a code on the Admin page and pass it to the test:
 
 ```sh
-PEERMOCK_LOCAL_INVITE='your-local-code' npm run smoke:local
+npm_config_update_notifier=false PEERMOCK_LOCAL_INVITE='your-local-code' npm run smoke:local
 ```
 
 Each run uses a new address and profile URL, so you can repeat it without a reset. It leaves a fictional account with a pending application in the local database, its email in Mailpit, and any entries the local services log. The test prints only its own step names and error messages, and saves no screenshots, video or traces. It hides the details of unexpected errors because they can contain codes or profile values. To investigate one, repeat the steps by hand with `npm run dev:local`.
