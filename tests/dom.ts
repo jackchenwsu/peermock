@@ -30,15 +30,17 @@ export class Element extends Node {
     this.listeners.push({ type, listener, capture: typeof options === 'object' ? !!options.capture : !!options })
   }
   // React listens on the root container, so walk up to it as a bubbling event would.
-  dispatch(type: string) {
+  dispatch(type: string, init: object = {}) {
     const path: Element[] = []
     for (let node: Element | null = this; node; node = node.parentNode) path.push(node)
+    let stopped = false
     const event = {
       type, target: this, bubbles: true, timeStamp: 0, defaultPrevented: false,
-      preventDefault() { this.defaultPrevented = true }, stopPropagation() {},
+      preventDefault() { this.defaultPrevented = true }, stopPropagation() { stopped = true }, ...init,
     }
     for (const capture of [true, false]) {
       for (const node of capture ? [...path].reverse() : path) {
+        if (stopped) break
         for (const item of node.listeners) if (item.type === type && item.capture === capture) item.listener(event)
       }
     }

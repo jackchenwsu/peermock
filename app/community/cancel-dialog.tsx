@@ -1,7 +1,10 @@
 'use client'
 
-import { useActionState, useEffect, useId, useRef } from 'react'
+import { useActionState, useEffect, useId, useRef, type KeyboardEvent } from 'react'
 import { LocalTime } from '../local-time'
+
+// The usual system limit between the clicks of a double click.
+const DOUBLE_CLICK_MS = 500
 
 export function CancelDialog({ action, id, booking, hosting, partner, kind, iso }: {
   action: (form: FormData) => Promise<void>
@@ -13,6 +16,7 @@ export function CancelDialog({ action, id, booking, hosting, partner, kind, iso 
   const dialog = useRef<HTMLDialogElement>(null)
   const keep = useRef<HTMLButtonElement>(null)
   const remove = useRef<HTMLButtonElement>(null)
+  const lastOpeningClick = useRef(0)
 
   useEffect(() => {
     // Disabling the focused button drops focus, so hold it in the dialog until the result arrives.
@@ -22,9 +26,12 @@ export function CancelDialog({ action, id, booking, hosting, partner, kind, iso 
   }, [pending])
 
   const confirm = hosting ? 'Remove session' : 'Cancel booking'
+  // Holding Enter would otherwise press keep and the opening button in turn.
+  const ignoreHeldEnter = (event: KeyboardEvent) => { if (event.repeat && event.key === 'Enter') event.preventDefault() }
   const time = <LocalTime iso={iso} />
   return <>
-    <button ref={trigger} type="button" className="secondary" aria-haspopup="dialog" onClick={() => {
+    <button ref={trigger} type="button" className="secondary" aria-haspopup="dialog" onKeyDown={ignoreHeldEnter} onClick={(event) => {
+      lastOpeningClick.current = event.timeStamp
       dialog.current?.showModal()
       keep.current?.focus()
     }}>{confirm}</button>
@@ -33,7 +40,16 @@ export function CancelDialog({ action, id, booking, hosting, partner, kind, iso 
       closedby={pending ? 'none' : 'closerequest'}
       onCancel={(event) => { if (pending) event.preventDefault() }}
       onClose={() => trigger.current?.focus()}
+      onClickCapture={(event) => {
+        // The rest of a double or triple click that opened the dialog must not press a button in it.
+        // Touch may not count clicks, so check the time too. Keyboard clicks have a detail of 0.
+        if (!event.detail || (event.detail === 1 && event.timeStamp - lastOpeningClick.current >= DOUBLE_CLICK_MS)) return
+        event.preventDefault()
+        event.stopPropagation()
+        lastOpeningClick.current = event.timeStamp
+      }}
       onKeyDown={(event) => {
+        ignoreHeldEnter(event)
         if (event.key !== 'Tab') return
         // Otherwise Tab leaves the last button for the browser's own controls.
         event.preventDefault()
