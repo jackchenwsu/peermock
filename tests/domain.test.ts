@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { calendarEvent, linkedin, localStart, meetingUrl } from '../lib/domain'
+import { calendarEvent, InputError, linkedin, localStart, meetingUrl, text } from '../lib/domain'
 
 test('canonicalizes LinkedIn profile URL variants and rejects other paths or origins', () => {
   const canonical = 'https://www.linkedin.com/in/first-last'
@@ -53,4 +53,34 @@ test('converts local time across daylight saving transitions and rejects nonexis
     if (previous === undefined) delete process.env.TZ
     else process.env.TZ = previous
   }
+})
+
+function formWith(value: string) {
+  const form = new FormData()
+  form.set('name', value)
+  return form
+}
+
+test('trims form text and allows a blank or missing value only when the field is optional', () => {
+  assert.equal(text(formWith(' \t\nAlex Example\u00a0 '), 'name', 'Name', 80), 'Alex Example')
+  for (const form of [new FormData(), formWith(''), formWith(' \t\n ')]) {
+    assert.throws(() => text(form, 'name', 'Name', 80), InputError)
+    assert.equal(text(form, 'name', 'Name', 80, 0), '')
+  }
+})
+
+test('accepts form text at the exact length limits and measures it after trimming', () => {
+  for (const value of ['abc', 'abcde']) {
+    assert.equal(text(formWith(value), 'name', 'Name', 5, 3), value)
+    assert.equal(text(formWith(`  ${value}  `), 'name', 'Name', 5, 3), value)
+  }
+  for (const value of ['ab', '  ab  ', 'abcdef']) {
+    assert.throws(() => text(formWith(value), 'name', 'Name', 5, 3), InputError)
+  }
+})
+
+test('counts an emoji outside the basic multilingual plane as one character of form text', () => {
+  assert.equal('🎉'.length, 2)
+  assert.equal(text(formWith('abcd🎉'), 'name', 'Name', 5), 'abcd🎉')
+  assert.throws(() => text(formWith('abcde🎉'), 'name', 'Name', 5), InputError)
 })
