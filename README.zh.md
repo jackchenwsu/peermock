@@ -6,6 +6,8 @@ PeerMock 是仅向现有求职社区开放的双向模拟面试网站。成员�
 
 查看[开发路线图](ROADMAP.md)，在[讨论区](https://github.com/jackchenwsu/peermock/discussions)提问，或[报告问题和提交功能建议](https://github.com/jackchenwsu/peermock/issues/new/choose)。
 
+成员指南：[将 PeerMock 面试时段加入日历](docs/calendar-invites.md)（英文）。
+
 ## 本地启动
 
 使用 Node.js 24 和 npm。先启动兼容 Docker 的容器引擎，或在受支持的 Linux 和 Apple 芯片 Mac 上使用 Supabase CLI 的实验性原生运行模式。无需云端账号或生产密钥。

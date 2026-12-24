@@ -6,6 +6,8 @@ PeerMock is a peer mock interview community for software engineering candidates.
 
 Explore the [roadmap](ROADMAP.md), [ask a question](https://github.com/jackchenwsu/peermock/discussions) or [report a bug or request a feature](https://github.com/jackchenwsu/peermock/issues/new/choose).
 
+For members: [add a PeerMock session to your calendar](docs/calendar-invites.md).
+
 ## Run locally
 
 Use Node.js 24 and npm. Start a Docker-compatible engine, or use the Supabase CLI's experimental native runtime on supported Linux and Apple silicon Macs. No hosted accounts or production credentials are needed.
