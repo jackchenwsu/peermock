@@ -64,4 +64,4 @@ Each run uses a new address and profile URL, so you can repeat it without a rese
 3. Run `npm run typecheck`, `npm test` and `npm run build`. Without a test database the integration suite skips. CI runs it on a fresh PostgreSQL instance using the real migrations and a minimal Auth schema. Never point the tests at a shared or seeded database. If you change how people join, also run the [browser check](#check-joining-in-a-browser).
 4. Open a PR against `main`. Explain the user impact, how you checked it and any remaining gaps. Use synthetic data in screenshots. Wait for CI and maintainer review.
 
-Only maintainers release the official service. PRs need no deployment credentials. Contributions are covered by the [MIT license](LICENSE).
+Only maintainers release the official service. Before a release, they follow the [local release checklist](docs/release-checklist.md). PRs need no deployment credentials. Contributions are covered by the [MIT license](LICENSE).
