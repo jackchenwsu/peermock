@@ -139,7 +139,7 @@ test('my sessions lists upcoming entries nearest first, then ended and canceled 
   ))
   assert.deepEqual(groups, [
     ['Upcoming', [
-      'in progress unbooked | Session ended',
+      'in progress unbooked | In progress',
       'in progress | Partner · Sam | Session details',
       'waiting soon | Waiting for a partner | Remove session',
       'hosting | Partner · Sam | Session details | Remove session',
@@ -163,6 +163,16 @@ test('a session leaves Upcoming exactly 60 minutes after it starts', async (t) =
   assert.deepEqual(groups, [
     ['Upcoming', ['last moment | Partner · Sam | Session details']],
     ['Past and canceled', ['just ended | Partner · Sam | Session details']],
+  ])
+})
+
+test('an unbooked session is in progress from its start until exactly 60 minutes later', async (t) => {
+  const last = entry('last moment', -60)
+  last.starts_at = new Date(last.starts_at.getTime() + 1)
+  const { groups } = await mySessions(t, [entry('starting now', 0), last, entry('just ended', -60)])
+  assert.deepEqual(groups, [
+    ['Upcoming', ['last moment | In progress', 'starting now | In progress']],
+    ['Past and canceled', ['just ended | Session ended']],
   ])
 })
 

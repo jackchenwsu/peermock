@@ -60,12 +60,12 @@ export default async function Community({ searchParams }: {searchParams: Search}
     const bookings = await myBookings(actor.id)
     // One reading of the clock, so every card is grouped and rendered against the same moment.
     const now = Date.now()
+    const hasEnded = (slot: Booking) => slot.starts_at.getTime() + 3600000 <= now
     const upcoming: Booking[] = []
     const past: Booking[] = []
     for (const slot of bookings) {
       const canceled = slot.withdrawn_at || slot.canceled_at
-      const ended = slot.starts_at.getTime() + 3600000 <= now
-      ;(canceled || ended ? past : upcoming).push(slot)
+      ;(canceled || hasEnded(slot) ? past : upcoming).push(slot)
     }
     upcoming.sort((a, b) => a.starts_at.getTime() - b.starts_at.getTime())
     past.sort((a, b) => b.starts_at.getTime() - a.starts_at.getTime())
@@ -81,7 +81,7 @@ export default async function Community({ searchParams }: {searchParams: Search}
           const activeBooking = slot.booking_id && !canceled
           return <article className="panel card" key={slot.booking_id ?? slot.id}>
             <p className="kind">{slot.kind}</p><h3><LocalTime iso={slot.starts_at.toISOString()} /></h3>
-            <p>{canceled ? 'Canceled' : activeBooking ? `Partner · ${slot.partner}` : future ? 'Waiting for a partner' : 'Session ended'}</p>
+            <p>{canceled ? 'Canceled' : activeBooking ? `Partner · ${slot.partner}` : future ? 'Waiting for a partner' : hasEnded(slot) ? 'Session ended' : 'In progress'}</p>
             {slot.topic && <p>{slot.topic}</p>}
             <div className="actions">
               {activeBooking && <Link className="button secondary" href={`/mock/${slot.booking_id}`}>Session details</Link>}
