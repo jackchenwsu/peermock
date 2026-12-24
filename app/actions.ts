@@ -2,11 +2,11 @@
 
 import { randomBytes } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
-import { cookies } from 'next/headers'
+import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { auth, inviteDigest, requireUser, user, validInvite } from '@/lib/auth'
 import { transaction } from '@/lib/db'
-import { id, InputError, isId, kinds, linkedin, loginFlow, loginPath, meetingUrl, text, type Kind } from '@/lib/domain'
+import { id, InputError, kinds, linkedin, loginFlow, loginPath, meetingUrl, text, type Kind } from '@/lib/domain'
 import * as store from '@/lib/store'
 
 function flash(path: string, key: 'error' | 'done', message: string): never {
@@ -134,23 +134,35 @@ export async function cancelSlot(form: FormData) {
   flash(path, 'done', 'Canceled.')
 }
 
-export type RejectedFeedback = { error: string; draft: { outcome: string; note: string } }
+export type Rejected<Draft> = { error: string; draft: Draft }
 
-// A rejection returns the draft to its author instead of redirecting, so the text never reaches a URL.
+function field(form: FormData, name: string) {
+  const value = form.get(name)
+  return typeof value === 'string' ? value : ''
+}
+
+// Browsers submit a line break as CRLF. The field counts it as one character.
+function multiline(form: FormData, name: string) {
+  form.set(name, field(form, name).replace(/\r\n?/g, '\n'))
+  return field(form, name)
+}
+
+// A rejection returns the draft to its author, so the page can show it with the error.
 // Plain values only: a page rendered before its scripts load carries the state as JSON.
-export async function saveFeedback(_previous: RejectedFeedback | null, form: FormData): Promise<RejectedFeedback> {
-  const value = (name: string) => {
-    const entry = form.get(name)
-    return typeof entry === 'string' ? entry : ''
-  }
-  // Browsers submit a line break as CRLF. The field counts it as one character.
-  const draft = { outcome: value('outcome'), note: value('note').replace(/\r\n?/g, '\n') }
-  form.set('note', draft.note)
+// Without scripts the browser gets a new page. For a signed-out member, or once the store rejects,
+// that page has no form to show the draft in, so redirect as the other actions do.
+async function respond<Draft>(
+  form: FormData, draft: Draft, signedOut: string, response: () => Parameters<typeof store.respond>[2],
+): Promise<Rejected<Draft>> {
+  // Next.js adds this header when its scripts send the form.
+  const scripted = (await headers()).has('next-action')
+  const actor = scripted ? await user() : await requireUser()
   try {
-    const actor = await user()
-    if (!actor) throw new InputError('You’re signed out. Sign in again in another tab, then save here.')
-    if (!['completed', 'no_show'].includes(draft.outcome)) throw new InputError('Choose a session outcome.')
-    await store.respond(actor.id, id(form), { outcome: draft.outcome, note: text(form, 'note', 'feedback', 1200, 0) })
+    if (!actor) throw new InputError(signedOut)
+    const booking = id(form)
+    const values = response()
+    const save = () => store.respond(actor.id, booking, values)
+    await (scripted ? save() : perform(`/mock/${booking}`, save))
   } catch (error) {
     if (error instanceof InputError) return { error: error.message, draft }
     throw error
@@ -161,12 +173,23 @@ export async function saveFeedback(_previous: RejectedFeedback | null, form: For
   flash(path, 'done', 'Submitted.')
 }
 
-export async function reportBooking(form: FormData) {
-  const actor = await requireUser()
-  const code = String(form.get('id') ?? '')
-  const path = isId(code) ? `/mock/${code}` : '/community?tab=mine'
-  await perform(path, () => store.respond(actor.id, id(form), { reason: text(form, 'reason', 'report reason', 600, 4) }))
-  flash(path, 'done', 'Submitted.')
+export type FeedbackDraft = { outcome: string; note: string }
+
+export async function saveFeedback(_previous: Rejected<FeedbackDraft> | null, form: FormData) {
+  const draft = { outcome: field(form, 'outcome'), note: multiline(form, 'note') }
+  return respond(form, draft, 'You’re signed out. Sign in again in another tab, then save here.', () => {
+    if (!['completed', 'no_show'].includes(draft.outcome)) throw new InputError('Choose a session outcome.')
+    return { outcome: draft.outcome, note: text(form, 'note', 'feedback', 1200, 0) }
+  })
+}
+
+export type ReportDraft = { reason: string }
+
+export async function reportBooking(_previous: Rejected<ReportDraft> | null, form: FormData) {
+  const draft = { reason: multiline(form, 'reason') }
+  return respond(form, draft, 'You’re signed out. Sign in again in another tab, then submit here.', () => (
+    { reason: text(form, 'reason', 'report reason', 600, 4) }
+  ))
 }
 
 export async function reviewApplication(form: FormData) {

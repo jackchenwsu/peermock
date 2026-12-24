@@ -4,10 +4,10 @@ import { Suspense } from 'react'
 import { requireUser } from '@/lib/auth'
 import { isId } from '@/lib/domain'
 import { bookingDetail } from '@/lib/store'
-import { reportBooking } from '../../actions'
 import { FeedbackForm } from '../../feedback-form'
 import { LocalTime } from '../../local-time'
 import { PageNotice } from '../../page-notice'
+import { ReportForm } from '../../report-form'
 import { Frame } from '../../ui'
 
 export default async function MockPage({ params }: {params: Promise<{id: string}>}) {
@@ -39,12 +39,6 @@ export default async function MockPage({ params }: {params: Promise<{id: string}
       {booking.partner_note && <div className="notice"><strong>Feedback from your partner</strong><p className="preserve">{booking.partner_note}</p></div>}
       <FeedbackForm id={id} outcome={booking.outcome ?? ''} note={booking.note ?? ''} />
     </div>}
-    <details className="panel section-gap"><summary>Report an issue</summary>
-      <form className="stack section-gap" action={reportBooking}>
-        <input type="hidden" name="id" value={id} />
-        <label>Reason for report (visible to admins only)<textarea name="reason" minLength={4} maxLength={600} required /></label>
-        <button className="secondary">Submit report</button>
-      </form>
-    </details>
+    <ReportForm id={id} />
   </section></Frame>
 }
