@@ -1,0 +1,57 @@
+'use client'
+
+import { useActionState, useEffect, useId, useRef } from 'react'
+import { LocalTime } from '../local-time'
+
+export function CancelDialog({ action, id, booking, hosting, partner, kind, iso }: {
+  action: (form: FormData) => Promise<void>
+  id: string; booking: string | null; hosting: boolean; partner: string | null; kind: string; iso: string
+}) {
+  const [, submit, pending] = useActionState((_: void, form: FormData) => action(form), undefined)
+  const label = useId()
+  const trigger = useRef<HTMLButtonElement>(null)
+  const dialog = useRef<HTMLDialogElement>(null)
+  const keep = useRef<HTMLButtonElement>(null)
+  const remove = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    // Disabling the focused button drops focus, so hold it in the dialog until the result arrives.
+    if (pending) dialog.current?.focus()
+    // An error can return to the same page with this card still on it.
+    else dialog.current?.close()
+  }, [pending])
+
+  const confirm = hosting ? 'Remove session' : 'Cancel booking'
+  const time = <LocalTime iso={iso} />
+  return <>
+    <button ref={trigger} type="button" className="secondary" aria-haspopup="dialog" onClick={() => {
+      dialog.current?.showModal()
+      keep.current?.focus()
+    }}>{confirm}</button>
+    {/* Once submitted, the dialog stays until the server answers. Closing it would suggest the session was kept. */}
+    <dialog ref={dialog} className="panel" tabIndex={-1} aria-labelledby={`${label}-title`} aria-describedby={`${label}-body`}
+      closedby={pending ? 'none' : 'closerequest'}
+      onCancel={(event) => { if (pending) event.preventDefault() }}
+      onClose={() => trigger.current?.focus()}
+      onKeyDown={(event) => {
+        if (event.key !== 'Tab') return
+        // Otherwise Tab leaves the last button for the browser's own controls.
+        event.preventDefault()
+        if (!pending) (document.activeElement === keep.current ? remove : keep).current?.focus()
+      }}>
+      <h2 id={`${label}-title`}>{hosting ? 'Remove this session?' : 'Cancel your booking?'}</h2>
+      <p id={`${label}-body`}>{!hosting ? <>Your booking for {partner}’s {kind} session on {time} will be canceled, and we’ll email you both.</>
+        : booking ? <>Your {kind} session on {time} will be removed. {partner}’s booking will also be canceled, and we’ll email you both.</>
+        : <>Your {kind} session on {time} will be removed, and members will no longer be able to book it.</>}</p>
+      <p className="hint preview" role="status">{pending && (hosting ? 'Removing session…' : 'Canceling booking…')}</p>
+      <form action={submit} className="actions">
+        <input type="hidden" name="id" value={id} />
+        <input type="hidden" name="booking" value={booking ?? ''} />
+        <button ref={keep} type="button" className="secondary" disabled={pending} onClick={() => dialog.current?.close()}>
+          {hosting ? 'Keep session' : 'Keep booking'}
+        </button>
+        <button ref={remove} className="danger" disabled={pending}>{confirm}</button>
+      </form>
+    </dialog>
+  </>
+}

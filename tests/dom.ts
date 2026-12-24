@@ -33,13 +33,25 @@ export class Element extends Node {
   dispatch(type: string) {
     const path: Element[] = []
     for (let node: Element | null = this; node; node = node.parentNode) path.push(node)
-    const event = { type, target: this, bubbles: true, timeStamp: 0, preventDefault() {}, stopPropagation() {} }
+    const event = {
+      type, target: this, bubbles: true, timeStamp: 0, defaultPrevented: false,
+      preventDefault() { this.defaultPrevented = true }, stopPropagation() {},
+    }
     for (const capture of [true, false]) {
       for (const node of capture ? [...path].reverse() : path) {
         for (const item of node.listeners) if (item.type === type && item.capture === capture) item.listener(event)
       }
     }
+    return !event.defaultPrevented
   }
+  // Showing and hiding only. Focus, Escape, inertness and the top layer need a real browser.
+  showModal() { this.setAttribute('open', '') }
+  close() {
+    if (!this.attributes.delete('open')) return
+    this.dispatch('close')
+  }
+  focus() {}
+  reset() {}
   setAttribute(name: string, value: string) { this.attributes.set(name, String(value)) }
   removeAttribute(name: string) { this.attributes.delete(name) }
   appendChild(child: Node) { return this.insertBefore(child, null) }
@@ -68,6 +80,14 @@ const document = Object.assign(new Node(9, '#document'), {
   createTextNode: (text: string) => new Node(3, '#text', text),
 })
 
+// React reads a submitted form through FormData, which Node only creates empty.
+class FormDataOfForm extends FormData {
+  constructor(form?: Element) {
+    super()
+    for (const { name, value } of form?.all('input') ?? []) this.append(name, value)
+  }
+}
+
 export function installDom() {
   const window = {
     document, HTMLIFrameElement: class {}, addEventListener() {}, removeEventListener() {},
@@ -75,6 +95,6 @@ export function installDom() {
     setTimeout: () => 0,
   }
   Object.assign(document, { defaultView: window })
-  Object.assign(globalThis, { window, self: window, document })
+  Object.assign(globalThis, { window, self: window, document, FormData: FormDataOfForm })
   return new Element('DIV')
 }

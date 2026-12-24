@@ -6,6 +6,7 @@ import { latestApplication, member, myBookings, openSlots, type Application, typ
 import { bookSlot, cancelSlot, submitProfile } from '../actions'
 import { LocalTime, PublishForm } from '../local-time'
 import { Frame, Notice, one, type Search } from '../ui'
+import { CancelDialog } from './cancel-dialog'
 
 function Profile({ current, latest, needsInvite }: {current?: Member; latest?: Application; needsInvite: boolean}) {
   if (current?.suspended) return <section className="narrow"><h1>Account suspended</h1><p>Contact a community admin if you have questions.</p></section>
@@ -85,11 +86,8 @@ export default async function Community({ searchParams }: {searchParams: Search}
             {slot.topic && <p>{slot.topic}</p>}
             <div className="actions">
               {activeBooking && <Link className="button secondary" href={`/mock/${slot.booking_id}`}>Session details</Link>}
-              {future && !canceled && <form action={cancelSlot}>
-                <input type="hidden" name="id" value={slot.id} />
-                <input type="hidden" name="booking" value={slot.booking_id ?? ''} />
-                <button className="secondary">{slot.host_id === actor.id ? 'Remove session' : 'Cancel booking'}</button>
-              </form>}
+              {future && !canceled && <CancelDialog action={cancelSlot} id={slot.id} booking={slot.booking_id}
+                hosting={slot.host_id === actor.id} partner={slot.partner} kind={slot.kind} iso={slot.starts_at.toISOString()} />}
             </div>
           </article>
         })}</div>
