@@ -34,13 +34,13 @@ async function mount(t: TestContext, saved: string) {
   }
   await render(saved)
   const [field] = container.all('textarea')
+  const left = () => container.all('p').find((item) => item.attributes.get('class') === 'hint count')!.text
   return {
-    render, field, form: container.all('form')[0],
-    left: () => container.all('p')[0].text,
+    render, field, left, form: container.all('form')[0],
     edit(value: string) {
       field.value = value
       flushSync(() => field.dispatch('input'))
-      return container.all('p')[0].text
+      return left()
     },
   }
 }
@@ -77,7 +77,7 @@ test('follows a newly saved note and a form reset', async (t) => {
   assert.equal(left(), '1,193 characters left')
 })
 
-test('the page describes the note with the counter and submits only the note', async (t) => {
+test('the page describes the note with the guidance and counter, not the report, and submits only the note', async (t) => {
   const actor = { id: '00000000-0000-4000-8000-000000000001', email: 'alex@example.test' }
   const session = { access_token: 'test', refresh_token: 'test', expires_at: Date.now() / 1000 + 3600, user: actor }
   const cookie = { name: 'sb-127-auth-token', value: JSON.stringify(session) }
@@ -92,11 +92,15 @@ test('the page describes the note with the counter and submits only the note', a
   const page = await MockPage({ params: Promise.resolve({ id: actor.id }) })
     .finally(() => { globalThis.window = window })
   const [, feedback, report] = renderToStaticMarkup(page).match(/<form.*?<\/form>/g)!
-  const [, attributes, id, value] = /<textarea ([^>]*) aria-describedby="([^"]+)">(.*?)<\/textarea><\/label>/.exec(feedback)!
-  assert.equal(attributes, 'name="note" maxLength="1200"')
+  const guidance = 'Optional: name one thing that went well, give a specific example, and suggest one next step.'
+  const [, label, lineId, line, attributes, described, value, countId] = /<label for="([^"]+)">Private feedback for your partner \(optional\)<\/label><p id="([^"]+)" class="hint guidance">([^<]*)<\/p><textarea ([^>]*) aria-describedby="([^"]+)">(.*?)<\/textarea><p id="([^"]+)" class="hint count"><\/p>/.exec(feedback)!
+  assert.equal(line, guidance)
+  assert.equal(attributes, `id="${label}" name="note" maxLength="1200"`)
   assert.equal(value, 'Clear plan.')
-  // Outside the label, so it is not part of the name. Empty until the browser can keep it current.
-  assert.ok(feedback.includes(`</label><p id="${id}" class="hint count"></p>`))
+  // The counter is empty until the browser can keep it current.
+  assert.equal(described, `${lineId} ${countId}`)
+  assert.equal(new Set([label, lineId, countId]).size, 3)
+  assert.ok(!report.includes(guidance) && !report.includes('aria-describedby'))
   assert.ok(!/aria-live|role=/.test(feedback))
   const names = (form: string) => [...form.matchAll(/ name="([^"]+)"/g)].map((match) => match[1])
   assert.deepEqual(names(feedback), ['id', 'outcome', 'note'])

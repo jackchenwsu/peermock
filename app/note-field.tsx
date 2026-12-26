@@ -6,7 +6,9 @@ const limit = 1200
 
 // The note comes in as children which React leaves out when it describes a component in a warning.
 export function NoteField({ children: saved }: {children: string}) {
-  const hint = useId()
+  const id = useId()
+  const guidance = useId()
+  const counter = useId()
   const field = useRef<HTMLTextAreaElement>(null)
   // Empty until the browser can keep it current, so a page without JavaScript never shows a stale count.
   const [left, setLeft] = useState<number>()
@@ -23,7 +25,10 @@ export function NoteField({ children: saved }: {children: string}) {
   }, [saved])
 
   return <div>
-    <label>Private feedback for your partner (optional)<textarea ref={field} name="note" maxLength={limit} defaultValue={saved} aria-describedby={hint} onInput={count} suppressHydrationWarning /></label>
-    <p id={hint} className="hint count">{left !== undefined && `${left.toLocaleString('en-US')} ${left === 1 ? 'character' : 'characters'} left`}</p>
+    <label htmlFor={id}>Private feedback for your partner (optional)</label>
+    {/* Outside the label, so it describes the field without becoming part of its name. */}
+    <p id={guidance} className="hint guidance">Optional: name one thing that went well, give a specific example, and suggest one next step.</p>
+    <textarea ref={field} id={id} name="note" maxLength={limit} defaultValue={saved} aria-describedby={`${guidance} ${counter}`} onInput={count} suppressHydrationWarning />
+    <p id={counter} className="hint count">{left !== undefined && `${left.toLocaleString('en-US')} ${left === 1 ? 'character' : 'characters'} left`}</p>
   </div>
 }
