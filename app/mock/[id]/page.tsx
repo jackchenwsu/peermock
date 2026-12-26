@@ -45,8 +45,8 @@ export default async function MockPage({ params }: {params: Promise<{id: string}
       <h2>Interview feedback</h2>
       {booking.outcome === 'completed' && booking.partner_outcome === 'completed' && <p className="trust">Both partners marked this session complete</p>}
       {booking.partner_note && <div className="notice"><strong>Feedback from your partner</strong><p className="preserve">{booking.partner_note}</p></div>}
-      <FeedbackForm id={id} outcome={booking.outcome ?? ''} note={booking.note ?? ''} />
+      <FeedbackForm member={actor.id} id={id} outcome={booking.outcome ?? ''} note={booking.note ?? ''} />
     </div>}
-    <ReportForm id={id} />
+    <ReportForm member={actor.id} id={id} />
   </section></Frame>
 }

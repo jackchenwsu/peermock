@@ -46,6 +46,10 @@ export class Element extends Node {
     }
     return !event.defaultPrevented
   }
+  dispatchEvent(event: Event) { return this.dispatch(event.type) }
+  get elements() {
+    return { namedItem: (name: string) => ['input', 'select', 'textarea'].flatMap((tag) => this.all(tag)).find((field) => (field.name || field.attributes.get('name')) === name) ?? null }
+  }
   // Showing and hiding only. Focus, Escape, inertness and the top layer need a real browser.
   showModal() { this.setAttribute('open', '') }
   close() {

@@ -5,11 +5,11 @@ import { saveFeedback } from './actions'
 import { useDraftForm } from './draft-form'
 import { NoteField } from './note-field'
 
-const button = 'Save feedback'
-
-export function FeedbackForm({ id, outcome, note }: {id: string; outcome: string; note: string}) {
-  const { draft, form, message } = useDraftForm(saveFeedback, id, button)
-  // Fixed from the start. The page refreshes after a save, and that must not change what the member sees in the form.
+export function FeedbackForm({ member, id, outcome, note }: {member: string; id: string; outcome: string; note: string}) {
+  const { draft, form, message } = useDraftForm({
+    action: saveFeedback, member, id, button: 'Save feedback', done: 'Feedback saved.', stored: { outcome, note },
+  })
+  // Fixed from the start. When the page refreshes, useDraftForm decides whether the fields change.
   const [shown] = useState(draft ?? { outcome, note })
 
   return <form className="stack" {...form}>
@@ -19,6 +19,6 @@ export function FeedbackForm({ id, outcome, note }: {id: string; outcome: string
     </select></label>
     <NoteField>{shown.note}</NoteField>
     {message}
-    <button className="secondary">{button}</button>
+    <button className="secondary">Save feedback</button>
   </form>
 }
