@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { NextRequest } from 'next/server'
+import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { continueWithGoogle } from '../app/actions'
 import { GET } from '../app/auth/callback/route'
 import Login from '../app/login/page'
 import { inviteFor } from '../lib/domain'
-import { googleProblems, inAppBrowser } from '../lib/google'
+import { googleProblemPath, googleProblems, inAppBrowser, type GoogleProblem } from '../lib/google'
 import { proxy } from '../proxy'
 
 // The module object itself, so the mocked cookies reach the action, the page and the route.
@@ -167,6 +168,24 @@ test('each failed return keeps the form, says why and leaves the session alone',
       assert.ok(!url.href.includes('private-text'))
       assert.deepEqual([...jar.keys()], ['sb-existing'])
       assert.match(await login(Object.fromEntries(url.searchParams)), /name="email"/)
+    }
+  }
+})
+
+test('the sign-in page shows every Google message and nothing for other values', async (t) => {
+  setup(t)
+  const shown = async (url: URL) => /<p class="notice[^>]*>.*?<\/p>/.exec(await login(Object.fromEntries(url.searchParams)))?.[0]
+  for (const on of [true, false]) {
+    process.env.GOOGLE_SIGN_IN_ENABLED = on ? 'true' : ''
+    for (const mode of ['login', 'join'] as const) {
+      for (const problem of Object.keys(googleProblems) as GoogleProblem[]) {
+        const url = new URL(googleProblemPath(mode, problem), site)
+        assert.equal(await shown(url), renderToStaticMarkup(createElement('p', { className: 'notice error', role: 'alert' }, googleProblems[problem])))
+        for (const other of [problem, `${googleProblems[problem]} Other`]) {
+          url.searchParams.set('error', other)
+          assert.equal(await shown(url), undefined)
+        }
+      }
     }
   }
 })

@@ -3,7 +3,8 @@ import { cookies, headers } from 'next/headers'
 import { continueWithGoogle, resendCode, sendCode, verifyCode } from '../actions'
 import { loginFlow, loginPath } from '@/lib/domain'
 import { googleEnabled, inAppBrowser } from '@/lib/google'
-import { Frame, Notice, one, type Search } from '../ui'
+import { loginNotice } from '@/lib/login-messages'
+import { Frame, Notice, type Search } from '../ui'
 
 export default async function Login({ searchParams }: {searchParams: Search}) {
   const query = await searchParams
@@ -14,7 +15,7 @@ export default async function Login({ searchParams }: {searchParams: Search}) {
   const inApp = google && inAppBrowser((await headers()).get('user-agent') ?? '')
   return <Frame><section className="narrow">
     <h1>{email ? 'Verify your email' : join ? 'Join PeerMock' : 'Member sign in'}</h1>
-    <Notice error={one(query.error)} done={one(query.done)} />
+    <Notice {...loginNotice(query)} />
     {google && <form key="google" className="google" action={continueWithGoogle}>
       <input type="hidden" name="mode" value={mode} />
       {inApp && <p id="google-app" className="notice">Google may refuse to open inside this app. Use the email code below, or open {new URL(process.env.APP_URL!).host} in your normal browser.</p>}

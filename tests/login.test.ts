@@ -47,8 +47,18 @@ async function destination(action: (form: FormData) => Promise<unknown>, fields:
   assert.fail('Expected a redirect')
 }
 
+// Like Next.js, a repeated parameter becomes an array.
+function query({ searchParams }: URL) {
+  return Object.fromEntries([...searchParams.keys()].map((name) => {
+    const values = searchParams.getAll(name)
+    return [name, values.length > 1 ? values : values[0]]
+  }))
+}
+
+const notice = (html: string) => /<p class="notice[^>]*>.*?<\/p>/.exec(html)?.[0]
+
 async function page(url: URL) {
-  const html = renderToStaticMarkup(await Login({ searchParams: Promise.resolve(Object.fromEntries(url.searchParams)) }))
+  const html = renderToStaticMarkup(await Login({ searchParams: Promise.resolve(query(url)) }))
   const modes = [...html.matchAll(/<input type="hidden" name="mode" value="([^"]*)"/g)].map((match) => match[1])
   const back = /<a href="([^"]*)">Use a different email<\/a>/.exec(html)?.[1].replaceAll('&amp;', '&')
   return { html, modes, back: back ? new URL(back, url) : undefined }
@@ -150,5 +160,61 @@ test('only the join form explains where the invite code comes from', async (t) =
     const other = await page(new URL(path, 'http://127.0.0.1'))
     assert.ok(other.html.includes(`<h1>${heading}</h1>`))
     assert.ok(!other.html.includes(hint) && !other.html.includes(id))
+  }
+})
+
+for (const mode of ['join', 'login'] as const) {
+  test(`${mode}: every sign-in message appears after the step that causes it`, async (t) => {
+    const { jar, auth } = setup(t, { validInvite: false })
+    const start = { mode, email, invite }
+
+    async function shows(action: typeof sendCode, fields: Record<string, string>, message: string, kind = 'error') {
+      const { html } = await page(await destination(action, fields))
+      const role = kind === 'error' ? 'alert' : 'status'
+      assert.equal(notice(html), `<p class="notice ${kind}" role="${role}">${message}</p>`)
+    }
+
+    await shows(sendCode, { ...start, email: ' ' }, 'Email must be between 1 and 254 characters.')
+    await shows(sendCode, { ...start, email: 'new' }, 'Enter a valid email address.')
+    if (mode === 'join') {
+      await shows(sendCode, { ...start, invite: ' ' }, 'invite code must be between 1 and 100 characters.')
+      await shows(sendCode, start, 'That invite code is invalid. Check it and try again.')
+      t.mock.method(Pool.prototype, 'query', async () => ({ rowCount: 1 }))
+    }
+    auth.status = 500
+    await shows(sendCode, start, 'We couldn’t send a verification code. Please try again shortly.')
+    await shows(resendCode, { mode }, 'Enter your email address again.')
+
+    jar.set('pm_email', email)
+    await shows(resendCode, { mode }, 'We couldn’t send a verification code. Please try again shortly.')
+    auth.status = 429
+    await shows(resendCode, { mode }, 'Please wait 60 seconds before requesting another code.')
+    await shows(verifyCode, { mode, code: '123' }, 'verification code must be between 6 and 10 characters.')
+    await shows(verifyCode, { mode, code: 'letters' }, 'Enter the code from your email, or request a new one.')
+    auth.status = 403
+    await shows(verifyCode, { mode, code: '123456' }, 'That code is invalid or expired. Check it or request a new one.')
+    auth.status = 200
+    await shows(resendCode, { mode }, 'A new verification code has been requested.', 'success')
+
+    const url = process.env.DATABASE_URL
+    t.after(() => { process.env.DATABASE_URL = url })
+    process.env.DATABASE_URL = ''
+    await shows(sendCode, start, 'Sign-in is not configured yet.')
+  })
+}
+
+test('the sign-in page shows no message for any other value', async (t) => {
+  const { jar } = setup(t)
+  const known = encodeURIComponent('Enter a valid email address.')
+  for (const path of ['/login', '/login?mode=join', '/login?step=code', '/login?mode=join&step=code']) {
+    if (path.includes('step')) jar.set('pm_email', email)
+    const { html: plain } = await page(new URL(path, 'http://127.0.0.1'))
+    assert.equal(notice(plain), undefined)
+    for (const key of ['error', 'done']) {
+      for (const value of ['Other text', '', '%20', '%E0%A4%A', '%00', 'emailInvalid', 'constructor', `${known}%20Other`, `${known}&${key}=${known}`, `Other&${key}=text`]) {
+        const { html } = await page(new URL(`${path}${path.includes('?') ? '&' : '?'}${key}=${value}`, 'http://127.0.0.1'))
+        assert.equal(html, plain, `${key}=${value}`)
+      }
+    }
   }
 })

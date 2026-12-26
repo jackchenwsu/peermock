@@ -3,6 +3,7 @@ import test from 'node:test'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import Login from '../app/login/page'
+import { loginDone, loginErrors } from '../lib/login-messages'
 import { installDom } from './dom'
 
 // The module object itself, so the mocked cookies reach the page.
@@ -25,7 +26,7 @@ for (const mode of ['join', 'login'] as const) {
     const start = { mode }
     const empty = mode === 'join' ? [['email', ''], ['invite', '']] : [['email', '']]
 
-    for (const outcome of [{}, { done: 'Resent' }, { error: 'Wrong code' }] as Record<string, string>[]) {
+    for (const outcome of [{}, { done: loginDone.resent }, { error: loginErrors.codeInvalid }] as Record<string, string>[]) {
       const verification = await navigate({ mode, step: 'code', ...outcome })
       assert.deepEqual(values(verification), [['code', '']])
       verification[0].value = '123456'

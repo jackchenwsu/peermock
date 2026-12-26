@@ -9,6 +9,7 @@ import { transaction } from '@/lib/db'
 import { id, InputError, inviteFor, kinds, linkedin, loginFlow, loginPath, meetingUrl, pageNumber, text, type Kind } from '@/lib/domain'
 import { googleClient, googleCookie, googleEnabled, googleProblemPath, siteUrl } from '@/lib/google'
 import * as store from '@/lib/store'
+import { loginDone, loginErrors } from '@/lib/login-messages'
 
 function flash(path: string, key: 'error' | 'done', message: string): never {
   redirect(`${path}${path.includes('?') ? '&' : '?'}${key}=${encodeURIComponent(message)}`)
@@ -29,19 +30,19 @@ export async function sendCode(form: FormData) {
   const mode = loginFlow(form.get('mode'))
   await perform(loginPath(mode), async () => {
     if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || !process.env.DATABASE_URL) {
-      throw new InputError('Sign-in is not configured yet.')
+      throw new InputError(loginErrors.notConfigured)
     }
     const jar = await cookies()
     const email = text(form, 'email', 'Email', 254).toLowerCase()
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new InputError('Enter a valid email address.')
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new InputError(loginErrors.emailInvalid)
     let digest = ''
     if (mode === 'join') {
       digest = inviteDigest(text(form, 'invite', 'invite code', 100))
-      if (!await validInvite(digest)) throw new InputError('That invite code is invalid. Check it and try again.')
+      if (!await validInvite(digest)) throw new InputError(loginErrors.inviteInvalid)
     }
     const { error } = await (await auth()).auth.signInWithOtp({ email, options: { shouldCreateUser: mode === 'join' } })
     if (error && (mode === 'join' || error.status === 429 || (error.status ?? 0) >= 500)) {
-      throw new InputError('We couldn’t send a verification code. Please try again shortly.')
+      throw new InputError(loginErrors.sendFailed)
     }
     jar.set('pm_email', email, { ...options, maxAge: 600 })
     if (digest) jar.set('pm_invite', JSON.stringify({ email, digest }), { ...options, maxAge: 1800 })
@@ -54,13 +55,13 @@ export async function resendCode(form: FormData) {
   await perform(path, async () => {
     const jar = await cookies()
     const email = jar.get('pm_email')?.value
-    if (!email) throw new InputError('Enter your email address again.')
+    if (!email) throw new InputError(loginErrors.emailMissing)
     const { error } = await (await auth()).auth.signInWithOtp({ email, options: { shouldCreateUser: false } })
-    if (error?.status === 429) throw new InputError('Please wait 60 seconds before requesting another code.')
-    if ((error?.status ?? 0) >= 500) throw new InputError('We couldn’t send a verification code. Please try again shortly.')
+    if (error?.status === 429) throw new InputError(loginErrors.resendTooSoon)
+    if ((error?.status ?? 0) >= 500) throw new InputError(loginErrors.sendFailed)
     jar.set('pm_email', email, { ...options, maxAge: 600 })
   })
-  flash(path, 'done', 'A new verification code has been requested.')
+  flash(path, 'done', loginDone.resent)
 }
 
 export async function verifyCode(form: FormData) {
@@ -68,9 +69,9 @@ export async function verifyCode(form: FormData) {
     const jar = await cookies()
     const email = jar.get('pm_email')?.value
     const token = text(form, 'code', 'verification code', 10, 6)
-    if (!email || !/^\d{6,10}$/.test(token)) throw new InputError('Enter the code from your email, or request a new one.')
+    if (!email || !/^\d{6,10}$/.test(token)) throw new InputError(loginErrors.codeMissing)
     const { error } = await (await auth()).auth.verifyOtp({ email, token, type: 'email' })
-    if (error) throw new InputError('That code is invalid or expired. Check it or request a new one.')
+    if (error) throw new InputError(loginErrors.codeInvalid)
     jar.delete('pm_email')
   })
   redirect('/community')
