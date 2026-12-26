@@ -211,13 +211,19 @@ test('the pages show no message for any other value', async (t) => {
 
 test('a canceled session has its own page for its participants, and the usual 404 for anyone else', async (t) => {
   const gone = { 'join peermock.members p on p.id=case': [] }
-  setup(t, { rows: { ...gone, 'b.canceled_at is not null or s.withdrawn_at is not null': [{}] } })
-  const html = await page(`/mock/${booking}`)
-  const main = html.match(/<main[^>]*>(.*)<\/main>/)?.[1]
-  assert.equal(main, '<section class="narrow"><h1>Session canceled</h1><p>This session was canceled, so this link no longer works.</p>'
-    + '<a class="button" href="/community">Back to the community page</a></section>')
-  // A form sent without scripts can return here with a message about the session.
-  assert.equal(await page(`/mock/${booking}?error=This%20booking%20is%20no%20longer%20available.`), html)
+  for (const [row, message] of [
+    [{ hosting: false, closed: null }, 'This session was canceled, so this link no longer works.'],
+    [{ hosting: true, closed: true }, 'The booking was canceled, so this session is closed. You can publish a new session with a new meeting link.'],
+    [{ hosting: true, closed: false }, 'This booking was canceled, so this link no longer works. The session has a newer booking under My sessions.'],
+  ] as const) {
+    setup(t, { rows: { ...gone, 'b.canceled_at is not null or s.withdrawn_at is not null': [row] } })
+    const html = await page(`/mock/${booking}`)
+    const main = html.match(/<main[^>]*>(.*)<\/main>/)?.[1]
+    assert.equal(main, `<section class="narrow"><h1>Session canceled</h1><p>${message}</p>`
+      + '<a class="button" href="/community">Back to the community page</a></section>')
+    // A form sent without scripts can return here with a message about the session.
+    assert.equal(await page(`/mock/${booking}?error=This%20booking%20is%20no%20longer%20available.`), html)
+  }
   setup(t, { rows: gone })
   await assert.rejects(page(`/mock/${booking}`), { digest: 'NEXT_HTTP_ERROR_FALLBACK;404' })
 })

@@ -35,25 +35,25 @@ If you see "You already have a session or booking at this time.", choose a start
 ## Cancel as the guest
 
 - [ ] **Both:** before the cancellation, **My sessions** matches the first row of the table below.
-- [ ] **Sam:** select **Cancel booking**. The dialog asks "Cancel your booking?" and names Alex, the interview type and the time. Select **Keep booking**. Nothing changes.
+- [ ] **Sam:** select **Cancel booking**. The dialog asks "Cancel your booking?" and names Alex, the interview type and the time, and says the session will also close. Select **Keep booking**. Nothing changes.
 - [ ] **Sam:** select **Cancel booking** again and confirm with **Cancel booking**. The page says "Canceled."
 - [ ] **Both:** after the cancellation, **My sessions** matches the second row.
-- [ ] **Both:** reload the session details you kept open. They now say "Session canceled", with no details of the session and a button that opens **Find a session**.
+- [ ] **Both:** reload the session details you kept open. They now say "Session canceled", with no details of the session and a button that opens **Find a session**. Only Alex's page says the session is closed and that Alex can publish a new one with a new meeting link.
 
 | The `Release check 1` session | Alex (host) | Sam (guest) |
 | --- | --- | --- |
 | Booked | **Upcoming**, `Partner · Sam`, with **Session details** and **Remove session** | **Upcoming**, `Partner · Alex`, with **Session details** and **Cancel booking** |
-| Sam canceled | **Upcoming**, **Waiting for a partner**, with **Remove session** only | **Past and canceled**, **Canceled**, no buttons. The session is back in **Find a session** |
-| Alex removed it | **Past and canceled**, **Canceled**, no buttons | **Past and canceled**, **Canceled**, no buttons. The session is not in **Find a session** |
+| Canceled | **Past and canceled**, **Canceled**, no buttons. A note says the session is closed and that Alex can publish a new one with a new meeting link | **Past and canceled**, **Canceled**, no buttons. The session is not in **Find a session** |
 
 ## Remove as the host
 
-- [ ] **Alex:** select **Remove session** on the `Release check 1` session. The dialog asks "Remove this session?" and says members will no longer be able to book it. Leave it open.
-- [ ] **Sam:** book the same session again.
+- [ ] **Alex:** publish another Coding session at the same time as `Release check 1`, with the topic `Release check 1 again` and the meeting link `https://meet.example.test/again`. The page says "Session published."
+- [ ] **Alex:** select **Remove session** on it. The dialog asks "Remove this session?" and says members will no longer be able to book it. Leave it open.
+- [ ] **Sam:** book `Release check 1 again`.
 - [ ] **Alex:** confirm with **Remove session**. The page says "This session changed since you opened the page. Check the details and confirm again." The session is still there, with `Partner · Sam`.
 - [ ] **Alex:** select **Remove session** again. The dialog now says Sam's booking will also be canceled. Select **Keep session**. Nothing changes.
 - [ ] **Alex:** select **Remove session** and confirm. The page says "Canceled."
-- [ ] **Both:** **My sessions** matches the last row of the table. Sam has two **Canceled** cards for it, one for each booking.
+- [ ] **Both:** **My sessions** matches the last row of the table for this session too.
 
 The dialogs say PeerMock will email both members. The local setup does not send these emails, so none arrive in Mailpit.
 

@@ -117,6 +117,14 @@ export async function review(actor: string, applicationId: string, approve: bool
   })
 }
 
+// A session closes when it is removed or when its booking is canceled, and it does not open again.
+// The bookings alone decide the second case, so it also holds for a session without withdrawn_at.
+// An earlier canceled booking never closes a session that has a current one. For queries that call peermock.slots s.
+export const notClosed = `s.withdrawn_at is null and (
+  exists (select 1 from peermock.bookings c where c.slot_id=s.id and c.canceled_at is null)
+  or not exists (select 1 from peermock.bookings c where c.slot_id=s.id)
+)`
+
 export async function openSlots(actor: string, filters: Kind[]) {
   await requireMember(actor)
   return (await db().query<Slot>(`
@@ -124,7 +132,7 @@ export async function openSlots(actor: string, filters: Kind[]) {
     join peermock.members m on m.id=s.host_id
     where not m.suspended and s.withdrawn_at is null and s.starts_at>clock_timestamp()
       and (cardinality($1::text[])=0 or s.kind=any($1))
-      and not exists (select 1 from peermock.bookings b where b.slot_id=s.id and b.canceled_at is null)
+      and not exists (select 1 from peermock.bookings b where b.slot_id=s.id)
     order by s.starts_at limit 100
   `, [filters])).rows
 }
@@ -132,7 +140,7 @@ export async function openSlots(actor: string, filters: Kind[]) {
 async function checkAvailability(client: PoolClient, actor: string, startsAt: Date) {
   const result = await client.query(`
     select 1 from peermock.slots s
-    where s.withdrawn_at is null and s.starts_at < $2::timestamptz + interval '1 hour'
+    where ${notClosed} and s.starts_at < $2::timestamptz + interval '1 hour'
       and s.starts_at > $2::timestamptz - interval '1 hour'
       and (s.host_id=$1 or exists (
         select 1 from peermock.bookings b where b.slot_id=s.id and b.guest_id=$1 and b.canceled_at is null
@@ -166,7 +174,7 @@ export async function claim(actor: string, slotId: string) {
       select s.id,s.host_id,s.starts_at,b.id as booking_id,b.guest_id from peermock.slots s
       join peermock.members m on m.id=s.host_id
       left join peermock.bookings b on b.slot_id=s.id and b.canceled_at is null
-      where s.id=$1 and s.withdrawn_at is null and s.starts_at>clock_timestamp() and not m.suspended
+      where s.id=$1 and ${notClosed} and s.starts_at>clock_timestamp() and not m.suspended
     `, [slotId])
     if (slot?.booking_id && slot.guest_id === actor) return slot.booking_id
     if (!slot || slot.booking_id) throw new InputError('This session is no longer available.')
@@ -183,8 +191,12 @@ export async function claim(actor: string, slotId: string) {
   })
 }
 
+// The session closes with its booking, whoever cancels it.
 async function cancelBooking(client: PoolClient, bookingId: string, host: string, guest: string) {
-  await client.query('update peermock.bookings set canceled_at=now() where id=$1', [bookingId])
+  await client.query(`
+    with booking as (update peermock.bookings set canceled_at=now() where id=$1 returning slot_id)
+    update peermock.slots s set withdrawn_at=now() from booking where s.id=booking.slot_id and s.withdrawn_at is null
+  `, [bookingId])
   await enqueue(client, [host, guest], bookingId, 'canceled')
 }
 
@@ -194,33 +206,32 @@ export async function cancel(actor: string, slotId: string, bookingId: string | 
     const { rows: [slot] } = await client.query<Slot & { booking_id: string | null; guest_id: string | null }>(`
       select s.id,s.host_id,b.id as booking_id,b.guest_id from peermock.slots s
       left join peermock.bookings b on b.slot_id=s.id and b.canceled_at is null
-      where s.id=$1 and s.withdrawn_at is null and s.starts_at>clock_timestamp()
+      where s.id=$1 and ${notClosed} and s.starts_at>clock_timestamp()
     `, [slotId])
     if (!slot || (!asAdmin && slot.host_id !== actor && (slot.guest_id !== actor || slot.booking_id !== bookingId))) {
       throw new InputError('This session has started, was canceled, or doesn’t belong to you.')
     }
     // Removing a session also cancels its booking, so the host must have been shown that one.
-    // If their booking is gone and nobody else booked, removing does less than they agreed to.
     if (!asAdmin && slot.host_id === actor && slot.booking_id && slot.booking_id !== bookingId) {
       throw new InputError('This session changed since you opened the page. Check the details and confirm again.')
     }
-    if (asAdmin || slot.host_id === actor) {
-      await client.query('update peermock.slots set withdrawn_at=now() where id=$1', [slotId])
-    }
     if (slot.booking_id && slot.guest_id) await cancelBooking(client, slot.booking_id, slot.host_id, slot.guest_id)
+    else await client.query('update peermock.slots set withdrawn_at=now() where id=$1', [slotId])
   })
 }
 
 export async function myBookings(actor: string) {
   await requireMember(actor)
+  // Without a current booking, the host's entry carries the time the last one was canceled.
   return (await db().query<Booking>(`
-    select s.id,s.host_id,s.kind,s.topic,s.starts_at,s.withdrawn_at,b.id as booking_id,b.canceled_at,g.nickname as partner
+    select s.id,s.host_id,s.kind,s.topic,s.starts_at,s.withdrawn_at,b.id as booking_id,g.nickname as partner,
+      case when b.id is null then (select max(c.canceled_at) from peermock.bookings c where c.slot_id=s.id) end as canceled_at
     from peermock.slots s
     left join peermock.bookings b on b.slot_id=s.id and b.canceled_at is null
     left join peermock.members g on g.id=b.guest_id
     where s.host_id=$1
     union all
-    select s.id,s.host_id,s.kind,s.topic,s.starts_at,s.withdrawn_at,b.id,b.canceled_at,h.nickname
+    select s.id,s.host_id,s.kind,s.topic,s.starts_at,s.withdrawn_at,b.id,h.nickname,b.canceled_at
     from peermock.bookings b join peermock.slots s on s.id=b.slot_id join peermock.members h on h.id=s.host_id
     where b.guest_id=$1
     order by starts_at desc limit 100
@@ -243,14 +254,15 @@ export async function bookingDetail(actor: string, bookingId: string) {
 }
 
 // Looks only at this booking. Anyone else who booked the same session, before or after, is not part of it.
-export async function wasCanceled(actor: string, bookingId: string) {
-  const { rowCount } = await db().query(`
-    select 1 from peermock.bookings b
+// Only the host learns whether the session itself is closed.
+export async function canceledBooking(actor: string, bookingId: string) {
+  return (await db().query<{ hosting: boolean; closed: boolean | null }>(`
+    select s.host_id=$1 as hosting, case when s.host_id=$1 then not (${notClosed}) end as closed
+    from peermock.bookings b
     join peermock.slots s on s.id=b.slot_id
     join peermock.members a on a.id=$1 and a.approved_at is not null and not a.suspended
     where b.id=$2 and (s.host_id=$1 or b.guest_id=$1) and (b.canceled_at is not null or s.withdrawn_at is not null)
-  `, [actor, bookingId])
-  return Boolean(rowCount)
+  `, [actor, bookingId])).rows[0]
 }
 
 // 'duplicate' means that nothing was written because this member already sent the same report.
@@ -325,7 +337,7 @@ export async function adminData(actor: string, reportsPage = 1) {
     `, [reportsPage, reportsPerPage]),
     db().query<Slot>(`
       select s.id,s.starts_at,s.kind,m.nickname from peermock.slots s join peermock.members m on m.id=s.host_id
-      where s.withdrawn_at is null and s.starts_at>clock_timestamp() order by s.starts_at limit 100
+      where ${notClosed} and s.starts_at>clock_timestamp() order by s.starts_at limit 100
     `),
     db().query<Record<string, number>>(`
       select
