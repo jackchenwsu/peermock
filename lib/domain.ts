@@ -1,13 +1,24 @@
+import type { Messages } from './page-messages'
+
 export const kinds = ['Coding', 'System Design', 'Behavioral'] as const
 export type Kind = (typeof kinds)[number]
 
-export class InputError extends Error {}
+export class InputError extends Error {
+  declare message: Messages['error']
+  constructor(message: Messages['error']) { super(message) }
+}
 
-export function text(form: FormData, name: string, label: string, max: number, min = 1) {
+type LengthMessage<Label extends string, Min extends number, Max extends number> = `${Label} must be between ${Min} and ${Max} characters.`
+
+// TypeScript rejects the label when page-messages doesn't list the message for these limits.
+export function text<Label extends string, Max extends number, Min extends number = 1>(
+  form: FormData, name: string,
+  label: [LengthMessage<Label, Min, Max>] extends [Messages['error']] ? Label : never, max: Max, min = 1 as Min,
+) {
   const value = form.get(name)
   const clean = typeof value === 'string' ? value.trim() : ''
   const length = Array.from(clean).length
-  if (length < min || length > max) throw new InputError(`${label} must be between ${min} and ${max} characters.`)
+  if (length < min || length > max) throw new InputError(`${label} must be between ${min} and ${max} characters.` as Messages['error'])
   return clean
 }
 
