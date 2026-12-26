@@ -242,6 +242,17 @@ export async function bookingDetail(actor: string, bookingId: string) {
   `, [actor, bookingId])).rows[0]
 }
 
+// Looks only at this booking. Anyone else who booked the same session, before or after, is not part of it.
+export async function wasCanceled(actor: string, bookingId: string) {
+  const { rowCount } = await db().query(`
+    select 1 from peermock.bookings b
+    join peermock.slots s on s.id=b.slot_id
+    join peermock.members a on a.id=$1 and a.approved_at is not null and not a.suspended
+    where b.id=$2 and (s.host_id=$1 or b.guest_id=$1) and (b.canceled_at is not null or s.withdrawn_at is not null)
+  `, [actor, bookingId])
+  return Boolean(rowCount)
+}
+
 // 'duplicate' means that nothing was written because this member already sent the same report.
 export async function respond(
   actor: string, bookingId: string, response: {reason: string} | {outcome: string; note: string},
