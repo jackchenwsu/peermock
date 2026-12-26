@@ -143,8 +143,10 @@ test('my sessions lists upcoming entries nearest first, then ended and canceled 
     entry('withdrawn future', 5000, { withdrawn: true }),
     entry('waiting later', 3000),
     entry('canceled booking', 2000, { host: false, partner: 'Sam', canceled: true }),
-    // The same session, booked again after the cancellation above.
-    { ...entry('rebooked', 2000, { host: false, partner: 'Sam' }), id: 'slot-canceled booking' },
+    // Another session at the same time as the canceled one above.
+    entry('booked again', 2000, { host: false, partner: 'Sam' }),
+    entry('guest canceled', 1500, { canceled: true, withdrawn: true }),
+    entry('guest canceled earlier', 1400, { canceled: true }),
     entry('hosting', 1000, { partner: 'Sam' }),
     entry('waiting soon', 30),
     entry('in progress', -30, { host: false, partner: 'Sam' }),
@@ -159,17 +161,33 @@ test('my sessions lists upcoming entries nearest first, then ended and canceled 
       'in progress | Partner · Sam | Session details',
       'waiting soon | Waiting for a partner | Remove session',
       'hosting | Partner · Sam | Session details | Remove session',
-      'rebooked | Partner · Sam | Session details | Cancel booking',
+      'booked again | Partner · Sam | Session details | Cancel booking',
       'waiting later | Waiting for a partner | Remove session',
     ]],
     ['Past and canceled', [
       'withdrawn future | Canceled',
       'canceled booking | Canceled',
+      'guest canceled | Canceled',
+      'guest canceled earlier | Canceled',
       'withdrawn past | Canceled',
       'ended | Partner · Sam | Session details',
       'never booked | Session ended',
     ]],
   ])
+})
+
+test('my sessions tells only the host of a canceled booking that the session is closed', async (t) => {
+  const note = '<p class="hint">The booking was canceled, so this session is closed. You can publish a new session with a new meeting link.</p>'
+  for (const [row, shown] of [
+    [entry('guest canceled', 1440, { canceled: true, withdrawn: true }), true],
+    [entry('guest canceled earlier', 1440, { canceled: true }), true],
+    [entry('as the guest', 1440, { host: false, partner: 'Sam', canceled: true, withdrawn: true }), false],
+    [entry('removed unbooked', 1440, { withdrawn: true }), false],
+    [entry('booked', 1440, { partner: 'Sam' }), false],
+  ] as const) {
+    assert.equal((await mySessions(t, [row])).html.includes(note), shown, row.topic)
+    t.mock.timers.reset()
+  }
 })
 
 test('a session leaves Upcoming exactly 60 minutes after it starts', async (t) => {
@@ -231,7 +249,7 @@ for (const [name, row, title, body, buttons] of [
     'Your Behavioral session on Wed, Jan 16, 2030, 12:00 UTC will be removed, and members will no longer be able to book it.',
     ['Keep session', 'Remove session']],
   ['a guest', { ...entry('guest', 1440, { host: false, partner: 'Sam' }), kind: 'System Design' }, 'Cancel your booking?',
-    'Your booking for Sam’s System Design session on Wed, Jan 16, 2030, 12:00 UTC will be canceled, and we’ll email you both.',
+    'Your booking for Sam’s System Design session on Wed, Jan 16, 2030, 12:00 UTC will be canceled, and we’ll email you both. The session will also close, so nobody can book it again.',
     ['Keep booking', 'Cancel booking']],
 ] as [string, Booking, string, string, string[]][]) {
   test(`my sessions asks ${name} to confirm`, async (t) => {
