@@ -4,30 +4,31 @@ import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { cache } from 'react'
 import { db } from './db'
+import { sessionCookies } from './session'
 
+// For signing in and out, where cookies can be written.
 export async function auth() {
   const jar = await cookies()
-  return createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
-    cookies: {
-      // The user record can hold details from Google, so the cookie only gets the session tokens.
-      encode: 'tokens-only',
+  const client = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
+    cookies: sessionCookies({
       getAll: () => jar.getAll(),
-      setAll(values) {
-        try {
-          for (const { name, value, options } of values) jar.set(name, value, options)
-        } catch {
-          // Read-only Server Components rely on proxy for session refresh.
-        }
-      },
-    },
+      set: (values) => { for (const { name, value, options } of values) jar.set(name, value, options) },
+    }),
   })
+  // Before this finishes, signing in returns without waiting for the session cookie.
+  await client.auth.initialize()
+  return client
 }
 
 export const user = cache(async () => {
   const jar = await cookies()
   if (!jar.getAll().some(({ name }) => name.startsWith('sb-'))) return null
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) return null
-  const { data } = await (await auth()).auth.getUser()
+  // Only proxy stores a refreshed session.
+  const client = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, {
+    cookies: { getAll: () => jar.getAll(), setAll() {} },
+  })
+  const { data } = await client.auth.getUser()
   return data.user
 })
 

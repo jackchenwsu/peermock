@@ -171,6 +171,16 @@ test('each failed return keeps the form, says why and leaves the session alone',
   }
 })
 
+test('an account with no email address is not signed in', async (t) => {
+  const { jar } = setup(t, { reply: ({ url }) => url.searchParams.get('grant_type') === 'pkce'
+    ? Response.json({ access_token: 'a.e30.c2ln', refresh_token: 'site-refresh', token_type: 'bearer', expires_in: 3600, user: { id: 'user-2', email: '', user_metadata: {} } })
+    : undefined })
+  await start({ mode: 'join' })
+  jar.set('sb-existing', 'kept')
+  assertProblem(await callback('code=abc&mode=join'), 'separate', 'join')
+  assert.deepEqual([...jar.keys()], ['sb-existing'])
+})
+
 test('a sign-in Supabase no longer recognizes returns from the home page to the right form', async (t) => {
   setup(t)
   const visit = (path: string) => proxy(new NextRequest(`https://other.example.test${path}`, { headers: { cookie: `pm_google=${encodeURIComponent('{"mode":"join","items":{}}')}` } }))

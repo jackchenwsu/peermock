@@ -54,6 +54,8 @@ npm run dev:local
 
 登录后会返回 `APP_URL` 中的地址。停用时，清空该变量并重新部署，再关闭 Supabase 的 Google provider。成员账号保持不变，可用账号上的邮箱接收验证码登录。
 
+Google 可能返回未验证的邮箱。此时 Supabase 会拒绝登录；如果该邮箱已属于某位成员，Supabase 会把这个 Google 账号存为一个没有邮箱的独立用户。即使之后 Google 验证了该邮箱，网站也不会登录到这个用户，成员应改用邮箱验证码。要让该 Google 账号正常关联，请在 Supabase **Authentication → Users** 删除这个没有邮箱的用户，再让成员重新使用 Google 登录。
+
 应用自己的数据表和 cookie 不保留 Google 姓名、头像、账号 ID 或令牌。Supabase Auth 会在其 `auth` schema 中保存 Google 账号 ID、邮箱、姓名和头像地址。[Supabase Google 指南](https://supabase.com/docs/guides/auth/social-login/auth-google) · [身份关联](https://supabase.com/docs/guides/auth/auth-identity-linking)
 
 开发阶段可手动触发通知任务。请求必须携带与部署配置相同的密钥。

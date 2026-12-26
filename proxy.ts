@@ -1,6 +1,7 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextRequest, NextResponse } from 'next/server'
 import { googleCookie, googleEnabled, googleProblemPath, readGoogleFlow, siteUrl } from './lib/google'
+import { sessionCookies } from './lib/session'
 
 export async function proxy(request: NextRequest) {
   const { pathname, searchParams } = request.nextUrl
@@ -16,16 +17,15 @@ export async function proxy(request: NextRequest) {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) return response
   if (!request.cookies.getAll().some(({ name }) => name.startsWith('sb-'))) return response
   const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
-    cookies: {
-      encode: 'tokens-only',
+    cookies: sessionCookies({
       getAll: () => request.cookies.getAll(),
-      setAll(values) {
+      set(values) {
         for (const { name, value } of values) request.cookies.set(name, value)
         response = NextResponse.next({ request })
         for (const { name, value, options } of values) response.cookies.set(name, value, options)
         response.headers.set('Cache-Control', 'private, no-store')
       },
-    },
+    }, { refreshing: true }),
   })
   await supabase.auth.getUser()
   return response

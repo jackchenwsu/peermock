@@ -8,6 +8,7 @@ export const googleProblems = {
   off: 'Google sign-in isn’t available. Use the email code below.',
   canceled: 'You canceled Google sign-in. Try again, or use the email code below.',
   unverified: 'Google hasn’t confirmed that this email address is yours. Use the email code below.',
+  separate: 'This Google account isn’t connected to a PeerMock account. Use the email code below.',
   unreachable: 'We couldn’t reach the sign-in service. Please try again shortly.',
   failed: 'Google sign-in didn’t finish or has expired. Try again, or use the email code below.',
 }

@@ -5,9 +5,6 @@ import { auth } from '@/lib/auth'
 import { loginFlow } from '@/lib/domain'
 import { googleClient, googleCookie, googleEnabled, googleProblemPath, readGoogleFlow, type GoogleProblem } from '@/lib/google'
 
-// The only profile fields that may stay in the session token. Google's name, picture and account ID may not.
-const keep = ['email', 'email_verified', 'phone_verified']
-
 function problem(error: AuthError | null): GoogleProblem {
   return isAuthRetryableFetchError(error) || (error?.status ?? 0) >= 500 ? 'unreachable' : 'failed'
 }
@@ -28,14 +25,11 @@ async function finish(query: URLSearchParams): Promise<GoogleProblem | undefined
   const exchanged = await client.auth.exchangeCodeForSession(code)
   if (exchanged.error) return problem(exchanged.error)
 
-  const extra = Object.keys(exchanged.data.user.user_metadata).filter((key) => !keep.includes(key))
-  const cleaned = await client.auth.updateUser({ data: Object.fromEntries(extra.map((key) => [key, null])) })
-  if (cleaned.error) return problem(cleaned.error)
-  // Refreshing returns an access token without the removed fields and without any Google token.
-  const refreshed = await client.auth.refreshSession()
-  if (refreshed.error || !refreshed.data.session) return problem(refreshed.error)
+  // Supabase can hold a Google account apart from the member with the same address. It then has no email here.
+  if (!exchanged.data.user.email) return 'separate'
 
-  const { access_token, refresh_token } = refreshed.data.session
+  // Only these two go on to the site session, which leaves the Google tokens behind.
+  const { access_token, refresh_token } = exchanged.data.session
   const { error } = await (await auth()).auth.setSession({ access_token, refresh_token })
   if (error) return problem(error)
   jar.delete('pm_email')

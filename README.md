@@ -54,6 +54,8 @@ The site uses only the email code until `GOOGLE_SIGN_IN_ENABLED` is `true`. Foll
 
 Google returns people to the address in `APP_URL`. To stop using Google, clear the variable and redeploy, then turn off the Google provider in Supabase. Members keep their accounts and sign in with the email code for the address on their account.
 
+Google can report an address as unverified. Supabase then refuses the sign-in, and if the address already belongs to a member it keeps that Google account as a separate user with no email. The site does not sign anyone in to such a user, even after Google verifies the address; the member uses the email code instead. To let that Google account link normally, delete the user with no email in Supabase **Authentication → Users**, then have the member try Google again.
+
 The app keeps no Google name, picture, account ID or token in its own tables or cookies. Supabase Auth keeps the Google account ID, email, name and picture address in its `auth` schema. See the [Supabase Google guide](https://supabase.com/docs/guides/auth/social-login/auth-google) and [identity linking](https://supabase.com/docs/guides/auth/auth-identity-linking).
 
 During development, you can trigger the notification job manually. The request must include the same secret as the local deployment configuration.
