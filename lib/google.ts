@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { loginFlow, loginPath, type LoginFlow } from './domain'
+import { loginFlow, loginPath, returnSession, type LoginFlow } from './domain'
 
 // Holds the PKCE verifier between leaving for Google and coming back, so only the browser that started can finish.
 export const googleCookie = 'pm_google'
@@ -23,18 +23,19 @@ export function siteUrl(path: string) {
   return new URL(path, new URL(process.env.APP_URL!).origin)
 }
 
-export function googleProblemPath(flow: LoginFlow, problem: GoogleProblem) {
-  const path = loginPath(flow)
+export function googleProblemPath(flow: LoginFlow, problem: GoogleProblem, session?: string) {
+  const path = loginPath(flow, undefined, session)
   return `${path}${path.includes('?') ? '&' : '?'}error=${encodeURIComponent(googleProblems[problem])}`
 }
 
-export type GoogleFlow = { mode: LoginFlow; items: Record<string, string> }
+export type GoogleFlow = { mode: LoginFlow; session?: string; items: Record<string, string> }
 
 export function readGoogleFlow(value: string | undefined): GoogleFlow | undefined {
   try {
     const flow = JSON.parse(value ?? '')
     if (!flow?.items || typeof flow.items !== 'object') return undefined
-    return { mode: loginFlow(flow.mode), items: flow.items }
+    const mode = loginFlow(flow.mode)
+    return { mode, session: returnSession(mode, flow.session), items: flow.items }
   } catch {
     return undefined
   }

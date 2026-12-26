@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { cookies, headers } from 'next/headers'
 import { continueWithGoogle, resendCode, sendCode, verifyCode } from '../actions'
-import { loginFlow, loginPath } from '@/lib/domain'
+import { loginFlow, loginPath, returnSession } from '@/lib/domain'
 import { googleEnabled, inAppBrowser } from '@/lib/google'
 import { loginNotice } from '@/lib/login-messages'
 import { Frame, Notice, type Search } from '../ui'
@@ -10,14 +10,19 @@ export default async function Login({ searchParams }: {searchParams: Search}) {
   const query = await searchParams
   const mode = loginFlow(query.mode)
   const join = mode === 'join'
+  const session = returnSession(mode, query.mock)
   const email = query.step === 'code' ? (await cookies()).get('pm_email')?.value : undefined
   const google = !email && googleEnabled()
   const inApp = google && inAppBrowser((await headers()).get('user-agent') ?? '')
+  const flow = <>
+    <input type="hidden" name="mode" value={mode} />
+    {session && <input type="hidden" name="mock" value={session} />}
+  </>
   return <Frame><section className="narrow">
     <h1>{email ? 'Verify your email' : join ? 'Join PeerMock' : 'Member sign in'}</h1>
     <Notice {...loginNotice(query)} />
     {google && <form key="google" className="google" action={continueWithGoogle}>
-      <input type="hidden" name="mode" value={mode} />
+      {flow}
       {inApp && <p id="google-app" className="notice">Google may refuse to open inside this app. Use the email code below, or open {new URL(process.env.APP_URL!).host} in your normal browser.</p>}
       <button className="google-button" aria-describedby={[inApp && 'google-app', join && 'google-invite'].filter(Boolean).join(' ') || undefined}>
         <img src="/google-g.png" alt="" width={20} height={20} />Continue with Google
@@ -27,13 +32,13 @@ export default async function Login({ searchParams }: {searchParams: Search}) {
     </form>}
     {/* Distinct keys stop React from reusing an input, and the text typed in it, between the two forms. */}
     {email ? <form key="verify" className="panel stack" action={verifyCode}>
-      <input type="hidden" name="mode" value={mode} />
+      {flow}
       <p>A verification code was sent to <strong>{email}</strong>. It expires in 10 minutes.</p>
       <label>Email verification code<input name="code" inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{6,10}" /></label>
       <button>Verify and continue</button>
-      <Link href={loginPath(mode)}>Use a different email</Link>
+      <Link href={loginPath(mode, undefined, session)}>Use a different email</Link>
     </form> : <form key="start" className="panel stack" action={sendCode}>
-      <input type="hidden" name="mode" value={mode} />
+      {flow}
       <label>Email<input name="email" type="email" autoComplete="email" maxLength={254} required /></label>
       {join && <div>
         <label>Community invite code<input name="invite" required maxLength={100} aria-describedby="invite-hint" /></label>
@@ -42,6 +47,6 @@ export default async function Login({ searchParams }: {searchParams: Search}) {
       <button>Send verification code</button>
       <Link href={loginPath(join ? 'login' : 'join')}>{join ? 'Already a member? Sign in' : 'New to PeerMock? Request to join'}</Link>
     </form>}
-    {email && <form className="section-gap" action={resendCode}><input type="hidden" name="mode" value={mode} /><button className="secondary">Resend verification code</button></form>}
+    {email && <form className="section-gap" action={resendCode}>{flow}<button className="secondary">Resend verification code</button></form>}
   </section></Frame>
 }

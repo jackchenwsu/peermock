@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { NextRequest } from 'next/server'
+import { Pool } from 'pg'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { continueWithGoogle } from '../app/actions'
@@ -76,7 +77,7 @@ async function callback(query: string) {
   assert.equal(response.status, 303)
   assert.match(response.headers.get('cache-control')!, /no-store/)
   const location = response.headers.get('location')!
-  assert.match(location, /^\/(community|login\?.*#)$/)
+  assert.match(location, /^\/(community|mock\/[-0-9a-f]{36}|login\?.*#)$/)
   return new URL(location.replace(/#$/, ''), site)
 }
 
@@ -228,4 +229,92 @@ test('the in-app hint covers common apps, not normal browsers, and keeps the but
   assert.doesNotMatch(await login(), /normal browser/)
   t.mock.method(headers, 'headers', async () => new Headers({ 'user-agent': android('; wv') }))
   assert.match(await login(), /normal browser[^]*<button[^>]*google-app[^]*Continue with Google/)
+})
+
+const session = '00000000-0000-4000-8000-000000000004'
+
+function membership(t: TestContext, member?: { approved_at: Date | null; suspended: boolean }) {
+  process.env.DATABASE_URL = 'postgresql://127.0.0.1:1/unused'
+  t.mock.method(Pool.prototype, 'query', async () => ({ rows: member ? [member] : [] }))
+}
+const approved = { approved_at: new Date(), suspended: false }
+
+test('Google sign-in returns a member to the session, also after each kind of failed attempt', async (t) => {
+  let answer: (() => Response) | undefined
+  const { jar, calls } = setup(t, { reply: ({ url }) => url.pathname.endsWith('/authorize') ? undefined : answer?.() })
+  membership(t, approved)
+  const down = () => { throw new TypeError('private-text') }
+  for (const [query, problem, reply] of [
+    ['error=access_denied', 'canceled'],
+    ['error=server_error&error_code=unexpected_failure', 'failed'],
+    ['error=access_denied&error_code=provider_email_needs_verification', 'unverified'],
+    ['code=abc', 'failed', () => Response.json({ code: 'flow_state_expired', msg: 'private-text' }, { status: 403 })],
+    ['code=abc', 'unreachable', down],
+  ] as [string, GoogleProblem, (() => Response)?][]) {
+    jar.clear()
+    await start({ mock: session })
+    // The address Supabase has to allow does not change.
+    assert.equal(calls.at(-1)!.url.searchParams.get('redirect_to'), `${site}/auth/callback`)
+    answer = reply
+    const url = await callback(query)
+    assertProblem(url, problem)
+    assert.equal(url.searchParams.get('mock'), session)
+    const forms = (await login(Object.fromEntries(url.searchParams))).match(/<form.*?<\/form>/g)!
+    assert.equal(forms.length, 2)
+    for (const form of forms) assert.ok(form.includes(`name="mock" value="${session}"`))
+    answer = undefined
+    await start({ mock: url.searchParams.get('mock')! })
+    assert.equal((await callback('code=abc')).href, `${site}/mock/${session}`)
+  }
+})
+
+test('a Google sign-in that cannot start keeps the session', async (t) => {
+  setup(t, { reply: () => Response.json({ msg: 'disabled' }, { status: 400 }) })
+  const unreachable = new URL(await start({ mock: session }), site)
+  assertProblem(unreachable, 'unreachable')
+  process.env.GOOGLE_SIGN_IN_ENABLED = ''
+  const off = new URL(await start({ mock: session }), site)
+  assertProblem(off, 'off')
+  for (const url of [unreachable, off]) assert.equal(url.searchParams.get('mock'), session)
+})
+
+test('a Google sign-in Supabase no longer recognizes keeps the session', async (t) => {
+  const { jar } = setup(t)
+  await start({ mock: session })
+  const visit = await proxy(new NextRequest(`${site}/?error=invalid_request&error_code=bad_oauth_state`, { headers: { cookie: `pm_google=${encodeURIComponent(jar.get('pm_google')!)}` } }))
+  const url = new URL(visit.headers.get('location')!)
+  assertProblem(url, 'failed')
+  assert.equal(url.searchParams.get('mock'), session)
+})
+
+test('a later Google sign-in without a session does not use the one from an abandoned attempt', async (t) => {
+  const { jar } = setup(t)
+  membership(t, approved)
+  await start({ mock: session })
+  await start()
+  assert.ok(!jar.get('pm_google')!.includes(session))
+  assert.equal((await callback('code=abc')).pathname, '/community')
+})
+
+test('Google sign-in leads an applicant, a suspended member or someone joining to the community page', async (t) => {
+  setup(t)
+  for (const [member, mode] of [[undefined], [{ approved_at: null, suspended: false }], [{ ...approved, suspended: true }], [approved, 'join']] as const) {
+    membership(t, member)
+    await start({ mode: mode ?? 'login', mock: session })
+    assert.equal((await callback('code=abc')).pathname, '/community')
+  }
+})
+
+test('the Google callback checks the stored session again and ignores one in its address', async (t) => {
+  const { jar } = setup(t)
+  membership(t, approved)
+  for (const value of ['https://other.example.test', '//other.example.test', `/mock/${session}`, `${session}/calendar`, [session], { id: session }, null, session.repeat(500)]) {
+    for (const query of ['code=abc', 'error=access_denied']) {
+      await start()
+      jar.set('pm_google', JSON.stringify({ ...JSON.parse(jar.get('pm_google')!), session: value }))
+      const url = await callback(`${query}&mock=${session}`)
+      assert.equal(url.pathname, query === 'code=abc' ? '/community' : '/login')
+      assert.ok(!url.searchParams.has('mock'))
+    }
+  }
 })

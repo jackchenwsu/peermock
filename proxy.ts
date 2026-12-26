@@ -8,7 +8,7 @@ export async function proxy(request: NextRequest) {
   // Supabase returns to the home page when it no longer recognizes a Google sign-in.
   if (pathname === '/' && (searchParams.has('error') || searchParams.has('code')) && googleEnabled()) {
     const flow = readGoogleFlow(request.cookies.get(googleCookie)?.value)
-    const failed = NextResponse.redirect(siteUrl(`${googleProblemPath(flow?.mode ?? 'login', 'failed')}#`), 303)
+    const failed = NextResponse.redirect(siteUrl(`${googleProblemPath(flow?.mode ?? 'login', 'failed', flow?.session)}#`), 303)
     failed.cookies.delete(googleCookie)
     failed.headers.set('Cache-Control', 'private, no-store')
     return failed
