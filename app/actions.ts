@@ -6,7 +6,8 @@ import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { auth, inviteDigest, requireUser, user, validInvite } from '@/lib/auth'
 import { transaction } from '@/lib/db'
-import { id, InputError, kinds, linkedin, loginFlow, loginPath, meetingUrl, pageNumber, text, type Kind } from '@/lib/domain'
+import { id, InputError, inviteFor, kinds, linkedin, loginFlow, loginPath, meetingUrl, pageNumber, text, type Kind } from '@/lib/domain'
+import { googleClient, googleCookie, googleEnabled, googleProblemPath, siteUrl } from '@/lib/google'
 import * as store from '@/lib/store'
 import { loginDone, loginErrors } from '@/lib/login-messages'
 import type { Messages } from '@/lib/page-messages'
@@ -77,6 +78,23 @@ export async function verifyCode(form: FormData) {
   redirect('/community')
 }
 
+export async function continueWithGoogle(form: FormData) {
+  const mode = loginFlow(form.get('mode'))
+  if (!googleEnabled()) redirect(googleProblemPath(mode, 'off'))
+  let location: string | null = null
+  try {
+    const callback = siteUrl('/auth/callback')
+    if (mode === 'join') callback.searchParams.set('mode', mode)
+    const { client, items } = googleClient()
+    const { data } = await client.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: callback.href, skipBrowserRedirect: true } })
+    // Asked from here first, so a disabled provider or an outage shows our message instead of a raw error page.
+    const response = await fetch(data.url!, { redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(10_000) })
+    location = response.headers.get('location')
+    if (location) (await cookies()).set(googleCookie, JSON.stringify({ mode, items: items() }), { ...options, maxAge: 600 })
+  } catch {}
+  redirect(location ?? googleProblemPath(mode, 'unreachable'))
+}
+
 export async function logout() {
   await (await auth()).auth.signOut()
   const jar = await cookies()
@@ -91,15 +109,13 @@ export async function submitProfile(form: FormData) {
   await perform('/community?tab=profile', async () => {
     const jar = await cookies()
     const code = String(form.get('invite') ?? '').trim()
-    let invite: { email?: string; digest?: string } = {}
-    try { invite = JSON.parse(jar.get('pm_invite')?.value ?? '{}') ?? {} } catch {}
     await store.submitApplication(actor.id, {
       nickname: text(form, 'nickname', 'community name', 30, 2),
       preferences: kinds.filter((kind) => form.getAll('preferences').includes(kind)),
       linkedin: linkedin(text(form, 'linkedin', 'LinkedIn profile', 500)),
       company: text(form, 'company', 'company', 120),
       title: text(form, 'title', 'job title', 120),
-      digest: code ? inviteDigest(code) : invite.email === actor.email?.toLowerCase() ? invite.digest : undefined,
+      digest: code ? inviteDigest(code) : inviteFor(jar.get('pm_invite')?.value, actor.email),
     })
     jar.delete('pm_invite')
   })
