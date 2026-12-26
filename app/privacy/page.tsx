@@ -101,10 +101,10 @@ export default function Privacy() {
     <ul>
       <li><strong>Changing your profile.</strong> A new community name or new practice interests replace the old ones. A new LinkedIn link, company or job title goes to an admin for review, and earlier applications are kept. Your approved details stay in use until the new ones are approved.</li>
       <li><strong>Changing your feedback.</strong> The new outcome and note replace the old ones.</li>
-      <li><strong>Canceling a booking.</strong> The booking is marked as canceled and kept, and its session page closes for both of you. The session becomes open to other members again, with the same meeting link. The person who canceled still sees its type, time and topic under My sessions.</li>
+      <li><strong>Canceling a booking.</strong> The booking is marked as canceled and kept, and its session page closes for both of you. The session also closes, so nobody can book it again. It is kept, including the meeting link. The host can publish a new session with a new meeting link. You both still see the canceled session’s type, time and topic under My sessions.</li>
       <li><strong>Removing a session.</strong> The session, and any booking for it, is marked as canceled and kept, including the meeting link. Its session page closes. The host, and a partner whose booking was canceled this way, still see its type, time and topic under My sessions.</li>
       <li><strong>Resolving a report.</strong> The report leaves the admin page but is kept.</li>
-      <li><strong>Suspension.</strong> The member’s upcoming sessions and bookings are canceled, and they can no longer use member pages. Their records are kept, and past partners can still open their past session pages.</li>
+      <li><strong>Suspension.</strong> The member’s upcoming sessions and bookings are canceled, and they can no longer use member pages. Any upcoming session they had booked closes too. Their records are kept, and past partners can still open their past session pages.</li>
       <li><strong>Signing out.</strong> This signs you out in every browser, not only the one you are using. It removes the PeerMock cookies listed above from this browser, except pm_google, which runs out by itself. Another browser drops its sign-in cookies the next time it opens PeerMock. Your profile and sessions are kept.</li>
     </ul>
 

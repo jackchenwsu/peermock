@@ -44,7 +44,7 @@ export default function Terms() {
     <h2>Canceling</h2>
     <ul>
       <li>You can cancel until the session’s start time.</li>
-      <li>If you booked the session and cancel, it opens again for other members.</li>
+      <li>If you booked the session and cancel, the session closes. The host can publish a new one.</li>
       <li>If you host the session and remove it, any booking for it is canceled too.</li>
       <li>When a booking is canceled, PeerMock emails both partners.</li>
       <li>Admins can also remove a session before it starts.</li>
