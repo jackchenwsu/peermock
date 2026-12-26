@@ -52,11 +52,10 @@ We have not tested other apps. Look for "import" in your app's help. After impor
 
 The calendar event does not contain the meeting link. To join:
 
-1. Sign in to PeerMock.
-2. Open the link in the calendar event, or go to **My sessions** and select **Session details**.
-3. Select **Open meeting**.
+1. Open the link in the calendar event, or go to **My sessions** and select **Session details**.
+2. Select **Open meeting**.
 
-If you open the link while signed out, PeerMock asks you to sign in. After that, open the link again or use **My sessions**. If the link leads to a "Session canceled" or "This page could not be found" page while you are signed in, see [Refresh an event](#refresh-an-event).
+If you open the link while signed out, PeerMock asks you to sign in and then takes you to the session. If the link leads to a "Session canceled" or "This page could not be found" page while you are signed in, see [Refresh an event](#refresh-an-event).
 
 ## If the session is canceled
 
@@ -78,7 +77,7 @@ Delete the event yourself. In Thunderbird 162.0:
 
 There is no automatic refresh. **My sessions** shows your current sessions, but the same time there does not always mean the same booking.
 
-To check, sign in to PeerMock and open the link in your calendar event. If the session details open, it is the same booking. If you see "Session canceled", that booking was canceled, even if the session has been booked again since. Look in **My sessions** for a newer one. If you see "This page could not be found", check that you signed in with the account that made or received the booking.
+To check, open the link in your calendar event and sign in if asked. If the session details open, it is the same booking. If you see "Session canceled", that booking was canceled, even if the session has been booked again since. Look in **My sessions** for a newer one. If you see "This page could not be found", check that you signed in with the account that made or received the booking.
 
 - **The same booking is still there:** the time is still right. A session's time cannot be changed after it is published.
 - **The booking is canceled:** delete the event.

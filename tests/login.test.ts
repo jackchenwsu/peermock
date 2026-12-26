@@ -4,6 +4,7 @@ import { Pool } from 'pg'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { resendCode, sendCode, verifyCode } from '../app/actions'
 import Login from '../app/login/page'
+import MockPage from '../app/mock/[id]/page'
 
 // The module object itself, so the mocked cookies reach the actions and the page.
 const headers = require('next/headers')
@@ -33,9 +34,9 @@ function setup(t: TestContext, { validInvite = true, authStatus = 200 } = {}) {
   return { jar, auth }
 }
 
-async function destination(action: (form: FormData) => Promise<unknown>, fields: Record<string, string> = {}) {
+async function destination(action: (form: FormData) => Promise<unknown>, fields: Record<string, string | string[]> = {}) {
   const form = new FormData()
-  for (const [name, value] of Object.entries(fields)) form.set(name, value)
+  for (const [name, value] of Object.entries(fields)) for (const one of [value].flat()) form.append(name, one)
   try {
     await action(form)
   } catch (error) {
@@ -217,4 +218,107 @@ test('the sign-in page shows no message for any other value', async (t) => {
       }
     }
   }
+})
+
+const session = '00000000-0000-4000-8000-000000000004'
+const other = 'https://other.example.test'
+// Nothing but the ID of a session page is a target.
+const rejected = [
+  other, `${other}/mock/${session}`, '//other.example.test', `//other.example.test/mock/${session}`, `/\\other.example.test/${session}`,
+  '\\\\other.example.test', `%2F%2Fother.example.test`, `%2Fmock%2F${session}`, `/mock/${session}`, '/admin', '/community?tab=mine', 'javascript:alert(1)',
+  '', ' ', session.slice(1), `${session}0`, ` ${session}`, `${session}\n`, `${session}/calendar`, `${session}/../../admin`, `${session}?done=x`, `${session}#x`,
+  `${session}@other.example.test`, session.replaceAll('-', '%2D'), session.repeat(500), '__proto__', '%00', '%E0%A4%A',
+]
+
+// Answers a correct code with a session, and the member lookup with `member`.
+function signsIn(t: TestContext, member?: { approved_at: Date | null; suspended: boolean } | Error) {
+  const { jar } = setup(t)
+  jar.set('pm_email', email)
+  const user = { id: 'user-1', aud: 'authenticated', email, user_metadata: {} }
+  const token = [{ alg: 'HS256', typ: 'JWT' }, { sub: user.id, exp: Date.now() / 1000 + 3600, user_metadata: {} }]
+    .map((part) => Buffer.from(JSON.stringify(part)).toString('base64url')).join('.') + '.c2ln'
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ access_token: token, refresh_token: 'refresh', token_type: 'bearer', expires_in: 3600, user }))
+  t.mock.method(Pool.prototype, 'query', async (_sql: string, values: unknown[]) => {
+    assert.deepEqual(values, [user.id])
+    if (member instanceof Error) throw member
+    return { rows: member ? [member] : [] }
+  })
+  return jar
+}
+const approved = { approved_at: new Date(), suspended: false }
+const path = (url: URL) => url.pathname + url.search
+
+test('a session link leads through sign-in, including every retry, to that session', async (t) => {
+  const { jar, auth } = setup(t)
+  const opened = await destination(() => MockPage({ params: Promise.resolve({ id: session }) }))
+  assert.equal(path(opened), `/login?mock=${session}`)
+
+  async function keeps(url: URL) {
+    assert.equal(url.pathname, '/login')
+    assert.deepEqual(url.searchParams.getAll('mock'), [session])
+    const { html, back } = await page(url)
+    const forms = html.match(/<form.*?<\/form>/g)!
+    for (const form of forms) assert.ok(form.includes(`<input type="hidden" name="mock" value="${session}"/>`))
+    if (back) assert.equal(path(back), `/login?mock=${session}`)
+    // Choosing to join leaves the session behind.
+    else assert.ok(html.includes('href="/login?mode=join"'))
+    return html
+  }
+  await keeps(opened)
+  assert.match(notice(await keeps(await destination(sendCode, { email: 'new', mock: session })))!, /valid email/)
+  await keeps(await destination(sendCode, { email, mock: session }))
+  assert.match(notice(await keeps(await destination(resendCode, { mock: session })))!, /new verification code/)
+  auth.status = 429
+  assert.match(notice(await keeps(await destination(resendCode, { mock: session })))!, /60 seconds/)
+  auth.status = 403
+  assert.match(notice(await keeps(await destination(verifyCode, { code: '123456', mock: session })))!, /invalid or expired/)
+  jar.delete('pm_email')
+  await keeps(await destination(verifyCode, { code: '123456', mock: session }))
+
+  signsIn(t, approved)
+  assert.equal(path(await destination(verifyCode, { code: '123456', mock: session })), `/mock/${session}`)
+})
+
+test('signing in without a session, or while joining, leads to the community page', async (t) => {
+  for (const fields of [{}, { mode: 'join' }, { mode: 'join', mock: session }] as Record<string, string>[]) {
+    signsIn(t, approved)
+    assert.equal(path(await destination(verifyCode, { code: '123456', ...fields })), '/community')
+  }
+})
+
+test('only an active member goes to the session, and a failed lookup does not look like a failed sign-in', async (t) => {
+  for (const member of [undefined, { approved_at: null, suspended: false }, { ...approved, suspended: true }, new Error('Database unavailable')]) {
+    const jar = signsIn(t, member)
+    assert.equal(path(await destination(verifyCode, { code: '123456', mock: session })), '/community')
+    assert.ok(!jar.has('pm_email'))
+  }
+})
+
+test('anything but one session ID is dropped at every step', async (t) => {
+  for (const mock of [...rejected, [session, session], [session, other]]) {
+    const { auth } = setup(t)
+    assert.equal(path(await destination(sendCode, { email, mock })), '/login?step=code')
+    auth.status = 403
+    for (const url of [await destination(resendCode, { mock }), await destination(verifyCode, { code: '123456', mock })]) {
+      assert.equal(url.pathname, '/login')
+      assert.ok(!url.searchParams.has('mock'))
+    }
+    signsIn(t, approved)
+    assert.equal(path(await destination(verifyCode, { code: '123456', mock })), '/community')
+
+    for (const start of ['/login', '/login?step=code']) {
+      const plain = new URL(start, 'http://127.0.0.1')
+      const url = new URL(plain)
+      for (const value of [mock].flat()) url.searchParams.append('mock', value)
+      assert.equal((await page(url)).html, (await page(plain)).html)
+    }
+  }
+})
+
+test('while signed out, a session link says nothing about whether the session exists', async (t) => {
+  setup(t)
+  t.mock.method(Pool.prototype, 'query', async () => assert.fail('A signed-out visit must not look anything up'))
+  const open = (id: string) => destination(() => MockPage({ params: Promise.resolve({ id }) }))
+  for (const id of [session, 'ffffffff-ffff-4fff-bfff-ffffffffffff']) assert.equal(path(await open(id)), `/login?mock=${id}`)
+  for (const id of ['unknown', '%2F%2Fother.example.test', `${session}0`]) assert.equal(path(await open(id)), '/login')
 })

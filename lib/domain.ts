@@ -43,8 +43,15 @@ export function loginFlow(value: unknown): LoginFlow {
   return value === 'join' ? 'join' : 'login'
 }
 
-export function loginPath(flow: LoginFlow, step?: 'code') {
-  const query = [flow === 'join' && 'mode=join', step && `step=${step}`].filter(Boolean).join('&')
+// The session page to open after signing in. Only its ID is passed along and the path is built here,
+// so no value can lead to another page or site. Joining never carries one.
+export function returnSession(flow: LoginFlow, value: unknown) {
+  return flow === 'login' && typeof value === 'string' && isId(value) ? value : undefined
+}
+
+export function loginPath(flow: LoginFlow, step?: 'code', session?: string) {
+  const mock = returnSession(flow, session)
+  const query = [flow === 'join' && 'mode=join', step && `step=${step}`, mock && `mock=${mock}`].filter(Boolean).join('&')
   return query ? `/login?${query}` : '/login'
 }
 

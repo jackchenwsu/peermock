@@ -4,9 +4,9 @@ import { randomBytes } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
-import { auth, inviteDigest, requireUser, user, validInvite } from '@/lib/auth'
+import { auth, inviteDigest, requireUser, signedInPath, user, validInvite } from '@/lib/auth'
 import { transaction } from '@/lib/db'
-import { id, InputError, inviteFor, kinds, linkedin, loginFlow, loginPath, meetingUrl, pageNumber, text, type Kind } from '@/lib/domain'
+import { id, InputError, inviteFor, kinds, linkedin, loginFlow, loginPath, meetingUrl, pageNumber, returnSession, text, type Kind } from '@/lib/domain'
 import { googleClient, googleCookie, googleEnabled, googleProblemPath, siteUrl } from '@/lib/google'
 import * as store from '@/lib/store'
 import { loginDone, loginErrors } from '@/lib/login-messages'
@@ -27,9 +27,15 @@ async function perform<T>(path: string, run: () => Promise<T>) {
 
 const options = { httpOnly: true, sameSite: 'lax' as const, secure: process.env.NODE_ENV === 'production', path: '/' }
 
-export async function sendCode(form: FormData) {
+function signIn(form: FormData) {
   const mode = loginFlow(form.get('mode'))
-  await perform(loginPath(mode), async () => {
+  const values = form.getAll('mock')
+  return { mode, session: values.length === 1 ? returnSession(mode, values[0]) : undefined }
+}
+
+export async function sendCode(form: FormData) {
+  const { mode, session } = signIn(form)
+  await perform(loginPath(mode, undefined, session), async () => {
     if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || !process.env.DATABASE_URL) {
       throw new InputError(loginErrors.notConfigured)
     }
@@ -48,11 +54,12 @@ export async function sendCode(form: FormData) {
     jar.set('pm_email', email, { ...options, maxAge: 600 })
     if (digest) jar.set('pm_invite', JSON.stringify({ email, digest }), { ...options, maxAge: 1800 })
   })
-  redirect(loginPath(mode, 'code'))
+  redirect(loginPath(mode, 'code', session))
 }
 
 export async function resendCode(form: FormData) {
-  const path = loginPath(loginFlow(form.get('mode')), 'code')
+  const { mode, session } = signIn(form)
+  const path = loginPath(mode, 'code', session)
   await perform(path, async () => {
     const jar = await cookies()
     const email = jar.get('pm_email')?.value
@@ -66,21 +73,23 @@ export async function resendCode(form: FormData) {
 }
 
 export async function verifyCode(form: FormData) {
-  await perform(loginPath(loginFlow(form.get('mode')), 'code'), async () => {
+  const { mode, session } = signIn(form)
+  const userId = await perform(loginPath(mode, 'code', session), async () => {
     const jar = await cookies()
     const email = jar.get('pm_email')?.value
     const token = text(form, 'code', 'verification code', 10, 6)
     if (!email || !/^\d{6,10}$/.test(token)) throw new InputError(loginErrors.codeMissing)
-    const { error } = await (await auth()).auth.verifyOtp({ email, token, type: 'email' })
+    const { data, error } = await (await auth()).auth.verifyOtp({ email, token, type: 'email' })
     if (error) throw new InputError(loginErrors.codeInvalid)
     jar.delete('pm_email')
+    return data.user?.id
   })
-  redirect('/community')
+  redirect(await signedInPath(userId, session))
 }
 
 export async function continueWithGoogle(form: FormData) {
-  const mode = loginFlow(form.get('mode'))
-  if (!googleEnabled()) redirect(googleProblemPath(mode, 'off'))
+  const { mode, session } = signIn(form)
+  if (!googleEnabled()) redirect(googleProblemPath(mode, 'off', session))
   let location: string | null = null
   try {
     const callback = siteUrl('/auth/callback')
@@ -90,9 +99,11 @@ export async function continueWithGoogle(form: FormData) {
     // Asked from here first, so a disabled provider or an outage shows our message instead of a raw error page.
     const response = await fetch(data.url!, { redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(10_000) })
     location = response.headers.get('location')
-    if (location) (await cookies()).set(googleCookie, JSON.stringify({ mode, items: items() }), { ...options, maxAge: 600 })
+    // The callback address stays fixed because Supabase only allows exact ones, so the session is kept here.
+    // It outlasts the time Supabase allows for signing in, so an expired attempt can still be retried with it.
+    if (location) (await cookies()).set(googleCookie, JSON.stringify({ mode, session, items: items() }), { ...options, maxAge: session ? 3600 : 600 })
   } catch {}
-  redirect(location ?? googleProblemPath(mode, 'unreachable'))
+  redirect(location ?? googleProblemPath(mode, 'unreachable', session))
 }
 
 export async function logout() {

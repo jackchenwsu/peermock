@@ -11,7 +11,8 @@ import { ReportForm } from '../../report-form'
 import { Frame } from '../../ui'
 
 export default async function MockPage({ params }: {params: Promise<{id: string}>}) {
-  const [actor, { id }] = await Promise.all([requireUser(), params])
+  const { id } = await params
+  const actor = await requireUser(id)
   if (!isId(id)) notFound()
   const booking = await bookingDetail(actor.id, id)
   if (!booking) {

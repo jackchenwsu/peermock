@@ -4,7 +4,9 @@ import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { cache } from 'react'
 import { db } from './db'
+import { loginPath, returnSession } from './domain'
 import { sessionCookies } from './session'
+import { member } from './store'
 
 // For signing in and out, where cookies can be written.
 export async function auth() {
@@ -32,10 +34,20 @@ export const user = cache(async () => {
   return data.user
 })
 
-export async function requireUser() {
+export async function requireUser(session?: string) {
   const current = await user()
-  if (!current) redirect('/login')
+  if (!current) redirect(loginPath('login', undefined, session))
   return current
+}
+
+// Where a finished sign-in leads. The session page decides what a member sees there.
+// Anyone who still has to join or wait for review continues on the community page, as does a suspended member.
+export async function signedInPath(userId: string | undefined, session: string | undefined) {
+  const mock = returnSession('login', session)
+  if (!mock || !userId) return '/community'
+  // The person is already signed in, so a failed lookup must not look like a failed sign-in.
+  const current = await member(userId).catch(() => undefined)
+  return current?.approved_at && !current.suspended ? `/mock/${mock}` : '/community'
 }
 
 export function inviteDigest(code: string) {
