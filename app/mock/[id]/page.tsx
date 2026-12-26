@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation'
 import { Suspense } from 'react'
 import { requireUser } from '@/lib/auth'
 import { isId } from '@/lib/domain'
-import { bookingDetail, wasCanceled } from '@/lib/store'
+import { bookingDetail, canceledBooking } from '@/lib/store'
 import { FeedbackForm } from '../../feedback-form'
 import { LocalTime } from '../../local-time'
 import { PageNotice } from '../../page-notice'
@@ -16,10 +16,13 @@ export default async function MockPage({ params }: {params: Promise<{id: string}
   if (!isId(id)) notFound()
   const booking = await bookingDetail(actor.id, id)
   if (!booking) {
-    if (!await wasCanceled(actor.id, id)) notFound()
+    const canceled = await canceledBooking(actor.id, id)
+    if (!canceled) notFound()
     return <Frame signedIn member><section className="narrow">
       <h1>Session canceled</h1>
-      <p>This session was canceled, so this link no longer works.</p>
+      <p>{!canceled.hosting ? 'This session was canceled, so this link no longer works.'
+        : canceled.closed ? 'The booking was canceled, so this session is closed. You can publish a new session with a new meeting link.'
+        : 'This booking was canceled, so this link no longer works. The session has a newer booking under My sessions.'}</p>
       <Link className="button" href="/community">Back to the community page</Link>
     </section></Frame>
   }

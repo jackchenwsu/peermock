@@ -79,21 +79,58 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
     await assert.rejects(store.publish(winner, slot), /already have a session or booking/)
   })
 
-  await t.test('canceling removes access and lets a new partner claim', async () => {
+  // A session from before sessions closed with their booking: its booking was canceled, but it has no withdrawn_at.
+  // With a next guest, it also has a current booking.
+  const reopened = async (host: string, guest: string, next?: string) => {
+    const { rows: [{ id }] } = await admin.query<{ id: string }>(`
+      insert into peermock.slots (host_id,kind,starts_at,topic,meeting_url) values ($1,'Coding',$2,'Trees','https://meet.example.test/earlier') returning id
+    `, [host, startsAt])
+    const { rows: [{ id: canceled }] } = await admin.query<{ id: string }>(`
+      insert into peermock.bookings (slot_id,guest_id,canceled_at) values ($1,$2,now()) returning id
+    `, [id, guest])
+    const current = next && (await admin.query<{ id: string }>(`
+      insert into peermock.bookings (slot_id,guest_id) values ($1,$2) returning id
+    `, [id, next])).rows[0].id
+    return { id, canceled, current: current ?? '' }
+  }
+  const mine = async (actor: string, id: string) => (await store.myBookings(actor)).filter((entry) => entry.id === id)
+
+  await t.test('a session closes when its guest cancels, and the host can publish at the same time', async () => {
+    const assertClosed = async (id: string) => {
+      for (const actor of [host, winner, loser]) {
+        if ((await store.member(actor)).suspended) continue
+        assert.deepEqual((await store.openSlots(actor, [])).filter((open) => open.id === id), [])
+        await assert.rejects(store.claim(actor, id), /no longer available/)
+      }
+      assert.ok((await store.adminData(reviewer)).slots.every((upcoming) => upcoming.id !== id))
+      const [entry] = await mine(host, id)
+      assert.ok(entry.withdrawn_at && entry.canceled_at)
+      assert.deepEqual([entry.booking_id, entry.partner], [null, null])
+    }
+    const publishAgain = async () => {
+      await store.publish(host, slot)
+      return (await store.openSlots(winner, [])).find(({ host_id }) => host_id === host)!.id
+    }
+
     await assert.rejects(store.cancel(loser, slotId, booked), /belong to you/)
     await store.cancel(winner, slotId, booked)
-    assert.equal(await store.bookingDetail(winner, booked), undefined)
-    assert.equal((await store.openSlots(loser, []))[0].id, slotId)
-    const replacement = await store.claim(loser, slotId)
-    assert.notEqual(replacement, booked)
+    for (const actor of [winner, host]) assert.equal(await store.bookingDetail(actor, booked), undefined)
+    await assertClosed(slotId)
+    const jobs = await admin.query("select kind, count(*)::int as count from peermock.notifications where ref_id=$1 group by kind", [booked])
+    assert.deepEqual(Object.fromEntries(jobs.rows.map(({kind, count}) => [kind, count])), {canceled: 2, confirmed: 2, reminder: 2})
+
+    const second = await publishAgain()
+    const replacement = await store.claim(loser, second)
     await assert.rejects(store.respond(loser, replacement, {outcome:'completed', note:''}), /after the session ends/)
     await store.respond(loser, replacement, {reason:'Possible profile impersonation'})
     assert.equal((await store.adminData(reviewer)).reports.length, 1)
     await store.suspend(reviewer, loser)
     assert.equal(await store.bookingDetail(host, replacement), undefined)
-    assert.equal((await store.openSlots(winner, []))[0].id, slotId)
-    const jobs = await admin.query("select kind, count(*)::int as count from peermock.notifications where ref_id=$1 group by kind", [booked])
-    assert.deepEqual(Object.fromEntries(jobs.rows.map(({kind, count}) => [kind, count])), {canceled: 2, confirmed: 2, reminder: 2})
+    await assertClosed(second)
+
+    const third = await publishAgain()
+    await store.cancel(host, third, null)
+    assert.equal((await mine(host, third))[0].canceled_at, null, 'nobody had booked it')
   })
 
   await t.test('completed sessions accept feedback visible only to the participants', async () => {
@@ -183,10 +220,7 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
 
     for (const [name, next] of [['another guest', guestB], ['the same guest', guestA]]) {
       await t.test(`described one booking, now booked again by ${name}`, async () => {
-        const id = await open()
-        const old = await store.claim(guestA, id)
-        await store.cancel(guestA, id, old)
-        const current = await store.claim(next, id)
+        const { id, canceled: old, current } = await reopened(owner, guestA, next)
         await refused(owner, id, old, changed)
         await refused(owner, id, null, changed)
         await refused(guestA, id, old, notYours)
@@ -195,14 +229,13 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
       })
     }
 
-    await t.test('described a booking that was canceled, now none', async () => {
+    await t.test('described a booking whose guest then canceled', async () => {
       const id = await open()
-      const old = await store.claim(guestA, id)
-      await store.cancel(guestA, id, old)
-      const { notifications } = await state(id)
-      await store.cancel(owner, id, old)
-      await assertRemoved(id, old)
-      assert.deepEqual((await state(id)).notifications, notifications)
+      const booking = await store.claim(guestA, id)
+      await store.cancel(guestA, id, booking)
+      await assertRemoved(id, booking)
+      for (const actor of [owner, guestA]) await refused(actor, id, booking, notYours)
+      await assert.rejects(store.cancel(reviewer, id, null, true), notYours)
     })
 
     await t.test('the admin page removes whatever is booked, but not from My sessions', async () => {
@@ -229,37 +262,162 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
       }
       assert.fail(`Expected ${count} waiting transactions`)
     }
+    // Starts both while the lock is held, so the first one listed also runs first.
+    const race = async (...order: (() => Promise<unknown>)[]) => {
+      await admin.query('select pg_advisory_lock(20261207, 1)')
+      const attempts: Promise<PromiseSettledResult<unknown>[]>[] = []
+      try {
+        for (const [index, start] of order.entries()) {
+          attempts.push(Promise.allSettled([start()]))
+          await waiting(index + 1)
+        }
+      } finally {
+        await admin.query('select pg_advisory_unlock(20261207, 1)')
+      }
+      const [[winner], [late]] = await Promise.all(attempts)
+      assert.equal(winner.status, 'fulfilled')
+      assert.ok(late.status === 'rejected')
+      return late.reason.message as string
+    }
     for (const first of ['claim', 'removal']) {
       await t.test(`a removal racing a claim, ${first} first`, async () => {
         const id = await open()
         const run = { claim: () => store.claim(guestA, id), removal: () => store.cancel(owner, id, null) }
-        const order = first === 'claim' ? [run.claim, run.removal] : [run.removal, run.claim]
-        await admin.query('select pg_advisory_lock(20261207, 1)')
-        const attempts: Promise<PromiseSettledResult<string | void>[]>[] = []
-        try {
-          for (const [index, start] of order.entries()) {
-            attempts.push(Promise.allSettled([start()]))
-            await waiting(index + 1)
-          }
-        } finally {
-          await admin.query('select pg_advisory_unlock(20261207, 1)')
-        }
-        const [[winner], [late]] = await Promise.all(attempts)
-        assert.equal(winner.status, 'fulfilled')
-        assert.ok(late.status === 'rejected')
+        const error = await (first === 'claim' ? race(run.claim, run.removal) : race(run.removal, run.claim))
         const { slot, bookings, notifications } = await state(id)
         if (first === 'claim') {
-          assert.equal(late.reason.message, changed.message)
+          assert.equal(error, changed.message)
           assert.equal(slot.withdrawn_at, null)
           assert.equal(bookings.length, 1)
           assert.equal(bookings[0].canceled_at, null)
           assert.ok(notifications.every(({ kind }) => kind !== 'canceled'))
           await store.cancel(owner, id, bookings[0].id)
         } else {
-          assert.match(late.reason.message, /no longer available/)
+          assert.match(error, /no longer available/)
           assert.ok(slot.withdrawn_at)
           assert.deepEqual([bookings, notifications], [[], []])
         }
+      })
+    }
+    for (const [name, other, cancelFirst, error] of [
+      ['the host removing the session', 'removal', true, notYours],
+      ['the host removing the session', 'removal', false, notYours],
+      ['another member booking', 'claim', true, /no longer available/],
+      ['the same request again', 'repeat', true, notYours],
+    ] as const) {
+      await t.test(`a guest canceling and ${name}, ${cancelFirst ? 'cancellation' : other} first`, async () => {
+        const id = await open()
+        const booking = await store.claim(guestA, id)
+        const cancel = () => store.cancel(guestA, id, booking)
+        const run = { removal: () => store.cancel(owner, id, booking), claim: () => store.claim(guestB, id), repeat: cancel }[other]
+        assert.match(await (cancelFirst ? race(cancel, run) : race(run, cancel)), error)
+        await assertRemoved(id, booking)
+        assert.equal((await state(id)).bookings.length, 1)
+      })
+    }
+
+    await t.test('another member booking just before the guest cancels', async () => {
+      const id = await open()
+      const booking = await store.claim(guestA, id)
+      await admin.query('select pg_advisory_lock(20261207, 1)')
+      const claim = assert.rejects(store.claim(guestB, id), /no longer available/)
+      await waiting(1)
+      const cancel = store.cancel(guestA, id, booking)
+      await waiting(2)
+      await admin.query('select pg_advisory_unlock(20261207, 1)')
+      await Promise.all([claim, cancel])
+      await assertRemoved(id, booking)
+    })
+  })
+
+  await t.test('a session that was open again after a cancellation', async (t) => {
+    const add = async () => {
+      const actor = randomUUID()
+      await admin.query('insert into auth.users (id,email) values ($1,$2)', [actor, `${actor}@example.test`])
+      await admin.query("insert into peermock.members (id,nickname,approved_at) values ($1,'Member',now())", [actor])
+      return actor
+    }
+    const [owner, guest, next, other] = [await add(), await add(), await add(), await add()]
+    const listed = async (id: string) => [
+      (await store.openSlots(other, [])).some((open) => open.id === id),
+      (await store.adminData(reviewer)).slots.some((upcoming) => upcoming.id === id),
+    ]
+
+    await t.test('is closed while nobody has booked it', async () => {
+      const { id } = await reopened(owner, guest)
+      assert.deepEqual(await listed(id), [false, false])
+      for (const actor of [guest, other, owner]) await assert.rejects(store.claim(actor, id), /no longer available/)
+      await assert.rejects(store.cancel(owner, id, null), /was canceled/)
+      const [entry] = await mine(owner, id)
+      assert.deepEqual([Boolean(entry.canceled_at), entry.withdrawn_at, entry.booking_id], [true, null, null])
+      await store.publish(owner, slot)
+      const again = (await store.openSlots(other, [])).find(({ host_id }) => host_id === owner)!.id
+      await store.cancel(owner, again, null)
+    })
+
+    await t.test('keeps a newer booking until that one is canceled', async () => {
+      const { id, current } = await reopened(owner, guest, next)
+      assert.deepEqual(await listed(id), [false, true])
+      for (const actor of [owner, next]) {
+        assert.equal((await store.bookingDetail(actor, current)).meeting_url, 'https://meet.example.test/earlier')
+        assert.deepEqual((await mine(actor, id)).map((entry) => [entry.booking_id, entry.canceled_at]), [[current, null]])
+        await assert.rejects(store.publish(actor, slot), /already have a session or booking/)
+      }
+      assert.equal(await store.claim(next, id), current)
+      await assert.rejects(store.claim(guest, id), /no longer available/)
+      await store.cancel(next, id, current)
+      assert.deepEqual(await listed(id), [false, false])
+      assert.ok((await mine(owner, id))[0].withdrawn_at)
+    })
+  })
+
+  await t.test('the cancellation email tells an active host that the session is closed', async (t) => {
+    const add = async () => {
+      const actor = randomUUID()
+      await admin.query('insert into auth.users (id,email) values ($1,$2)', [actor, `${actor}@example.test`])
+      await admin.query("insert into peermock.members (id,nickname,approved_at) values ($1,'Member',now())", [actor])
+      return actor
+    }
+    const sent = new Map<string, string>()
+    t.mock.method(globalThis, 'fetch', async (_input: string, init: RequestInit) => {
+      const { to, subject, text } = JSON.parse(String(init.body))
+      if (subject === 'PeerMock session canceled') sent.set(to.split('@')[0], text)
+      return new Response(null, { status: 200 })
+    })
+    const end = ' Sign in to view details:\nhttps://peermock.example.test/community?tab=mine'
+    const plain = 'PeerMock session canceled.' + end
+    const closed = 'PeerMock session canceled. The booking was canceled, so this session is closed. '
+      + 'You can publish a new session with a new meeting link.' + end
+    const book = async (host: string, guest: string) => {
+      await store.publish(host, slot)
+      const id = (await store.openSlots(guest, [])).find(({ host_id }) => host_id === host)!.id
+      return { id, booking: await store.claim(guest, id) }
+    }
+    for (const [name, act, hostText] of [
+      ['the guest cancels', async (host: string, guest: string) => {
+        const { id, booking } = await book(host, guest)
+        await store.cancel(guest, id, booking)
+      }, closed],
+      ['the guest is suspended', async (host: string, guest: string) => {
+        await book(host, guest)
+        await store.suspend(reviewer, guest)
+      }, closed],
+      ['the host is suspended', async (host: string, guest: string) => {
+        await book(host, guest)
+        await store.suspend(reviewer, host)
+      }, plain],
+      ['the session has a newer booking', async (host: string, guest: string) => {
+        const { canceled } = await reopened(host, guest, await add())
+        await admin.query("insert into peermock.notifications (member_id,ref_id,kind) values ($1,$3,'canceled'),($2,$3,'canceled')", [host, guest, canceled])
+      }, plain],
+    ] as const) {
+      await t.test(name, async () => {
+        const [host, guest] = [await add(), await add()]
+        await act(host, guest)
+        await admin.query("update peermock.notifications set done_at=now() where member_id<>all($1::uuid[]) and done_at is null", [[host, guest]])
+        const response = await sendNotifications(new Request('http://localhost/api/cron', { headers: { authorization: 'Bearer test-cron' } }))
+        assert.equal(response.status, 200)
+        assert.deepEqual([sent.get(host), sent.get(guest)], [hostText, plain])
       })
     }
   })
@@ -299,9 +457,12 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
       actor = viewer
       const params = Promise.resolve({ id })
       const calendar = (await downloadCalendar(new Request('http://127.0.0.1/'), { params })).status
-      const page = await MockPage({ params }).then((content) => (
-        renderToStaticMarkup(content).includes('<h1>Session canceled</h1>') ? 'canceled' : 'details'
-      ), (error: { digest?: string }) => {
+      const page = await MockPage({ params }).then((content) => {
+        const html = renderToStaticMarkup(content)
+        if (!html.includes('<h1>Session canceled</h1>')) return 'details'
+        return html.includes('this session is closed. You can publish a new session') ? 'closed'
+          : html.includes('has a newer booking') ? 'rebooked' : 'canceled'
+      }, (error: { digest?: string }) => {
         assert.equal(error.digest, 'NEXT_HTTP_ERROR_FALLBACK;404')
         return '404'
       })
@@ -318,47 +479,45 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
       return { id, booking: await store.claim(by, id) }
     }
 
-    await t.test('the guest canceled, then someone else booked it and the host removed it', async () => {
+    await t.test('the guest canceled', async () => {
       const { id, booking } = await book()
       await expectSeen(booking, [[owner, 'details'], [guest, 'details'], [next, '404']])
       await store.cancel(guest, id, booking)
-      const first: [string, string][] = [[owner, 'canceled'], [guest, 'canceled'], [next, '404']]
-      await expectSeen(booking, first)
-      const later = await store.claim(next, id)
-      await expectSeen(booking, first)
-      await expectSeen(later, [[owner, 'details'], [next, 'details'], [guest, '404']])
-      await store.cancel(owner, id, later)
-      await expectSeen(booking, first)
-      await expectSeen(later, [[owner, 'canceled'], [next, 'canceled'], [guest, '404']])
-      for (const participant of [owner, next]) {
-        await assert.rejects(store.respond(participant, later, { reason: 'No link' }), /no longer available/)
-        await assert.rejects(store.respond(participant, later, { outcome: 'completed', note: '' }), /no longer available/)
+      await expectSeen(booking, [[owner, 'closed'], [guest, 'canceled'], [next, '404']])
+      for (const participant of [owner, guest]) {
+        await assert.rejects(store.respond(participant, booking, { reason: 'No link' }), /no longer available/)
+        await assert.rejects(store.respond(participant, booking, { outcome: 'completed', note: '' }), /no longer available/)
       }
       await admin.query("update peermock.slots set starts_at=now()-interval '2 hours' where id=$1", [id])
-      await expectSeen(later, [[owner, 'canceled'], [next, 'canceled'], [guest, '404']])
+      await expectSeen(booking, [[owner, 'closed'], [guest, 'canceled'], [next, '404']])
       // Links use the booking's ID, never the session's.
       await expectSeen(id, [[owner, '404'], [guest, '404'], [next, '404']])
     })
 
-    await t.test('the same guest canceled and booked it again', async () => {
-      const { id, booking } = await book()
-      await store.cancel(guest, id, booking)
-      const again = await store.claim(guest, id)
-      await expectSeen(booking, [[owner, 'canceled'], [guest, 'canceled']])
-      await expectSeen(again, [[owner, 'details'], [guest, 'details']])
-      await store.cancel(owner, id, again)
+    await t.test('the session has a newer booking, then the host removed it', async () => {
+      const { id, canceled, current } = await reopened(owner, guest, next)
+      await expectSeen(canceled, [[owner, 'rebooked'], [guest, 'canceled'], [next, '404']])
+      await expectSeen(current, [[owner, 'details'], [next, 'details'], [guest, '404']])
+      await store.cancel(owner, id, current)
+      await expectSeen(canceled, [[owner, 'closed'], [guest, 'canceled'], [next, '404']])
+      await expectSeen(current, [[owner, 'closed'], [next, 'canceled'], [guest, '404']])
+    })
+
+    await t.test('the session was open again and nobody booked it', async () => {
+      const { canceled } = await reopened(owner, guest)
+      await expectSeen(canceled, [[owner, 'closed'], [guest, 'canceled'], [next, '404']])
     })
 
     await t.test('an admin removed it', async () => {
       const { id, booking } = await book()
       await store.cancel(reviewer, id, null, true)
-      await expectSeen(booking, [[owner, 'canceled'], [guest, 'canceled']])
+      await expectSeen(booking, [[owner, 'closed'], [guest, 'canceled']])
     })
 
     await t.test('the session is withdrawn but its booking was not marked', async () => {
       const { id, booking } = await book()
       await admin.query('update peermock.slots set withdrawn_at=now() where id=$1', [id])
-      await expectSeen(booking, [[owner, 'canceled'], [guest, 'canceled']])
+      await expectSeen(booking, [[owner, 'closed'], [guest, 'canceled']])
     })
 
     for (const role of ['host', 'guest']) {
@@ -367,7 +526,7 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
         const { booking } = await (role === 'host' ? book(suspended) : book(owner, suspended))
         const past = await pastBooking(owner, suspended)
         await store.suspend(reviewer, suspended)
-        await expectSeen(booking, [[suspended, '404'], [role === 'host' ? guest : owner, 'canceled']])
+        await expectSeen(booking, [[suspended, '404'], role === 'host' ? [guest, 'canceled'] : [owner, 'closed']])
         await expectSeen(past, [[suspended, '404'], [owner, 'details']])
       })
     }

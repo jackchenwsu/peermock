@@ -7,5 +7,5 @@ Do not post sensitive details in a public issue, PR, screenshot or log. Include 
 ## Access boundaries to preserve
 
 - Only the applicant and reviewing admins should see the applicant's LinkedIn link. Admins review work history manually.
-- Booking requires an approved, active account. A confirmed partner can see the reviewed company and job title. Meeting links and private feedback belong to the booking participants. Canceling a booking must revoke access to its details.
+- Booking requires an approved, active account. A confirmed partner can see the reviewed company and job title. Meeting links and private feedback belong to the booking participants. Canceling a booking must revoke access to its details. The session closes with its booking and cannot be booked again.
 - Contributors and CI use isolated data. Keep production credentials out of local demos, PR builds and logs. Review changes to authentication, database grants, migrations, email delivery and workflows before release.

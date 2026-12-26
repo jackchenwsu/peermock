@@ -66,7 +66,7 @@ export function CancelDialog(props: Props) {
       <p id={`${label}-body`}>{props.admin
         // The admin page doesn't load bookings, so this has to be true with or without one.
         ? <>{props.host}’s {kind} session on {time} will be removed. If someone has booked it, their booking will also be canceled, and we’ll email both them and the host.</>
-        : !props.hosting ? <>Your booking for {props.partner}’s {kind} session on {time} will be canceled, and we’ll email you both.</>
+        : !props.hosting ? <>Your booking for {props.partner}’s {kind} session on {time} will be canceled, and we’ll email you both. The session will also close, so nobody can book it again.</>
         : props.booking ? <>Your {kind} session on {time} will be removed. {props.partner}’s booking will also be canceled, and we’ll email you both.</>
         : <>Your {kind} session on {time} will be removed, and members will no longer be able to book it.</>}</p>
       <p className="hint preview" role="status">{pending && (removing ? 'Removing session…' : 'Canceling booking…')}</p>
