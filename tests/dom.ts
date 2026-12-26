@@ -142,6 +142,7 @@ export function installDom() {
     document, HTMLIFrameElement: class {}, addEventListener() {}, removeEventListener() {},
     // Next.js schedules link prefetching here. Nothing in these tests needs it.
     setTimeout: () => 0,
+    location: { search: '' }, history: { pushState() {}, replaceState() {} }, scrollTo() {},
   }
   Object.assign(document, { defaultView: window })
   Object.assign(globalThis, { window, self: window, document, FormData: FormDataOfForm })

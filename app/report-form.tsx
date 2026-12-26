@@ -1,24 +1,27 @@
 'use client'
 
-import { useLayoutEffect, useRef } from 'react'
+import { useRef } from 'react'
 import { reportBooking } from './actions'
 import { useDraftForm } from './draft-form'
 
-export function ReportForm({ id }: {id: string}) {
-  const { draft, form, error } = useDraftForm(reportBooking, id)
-  const section = useRef<HTMLDetailsElement>(null)
+const button = 'Submit report'
 
-  // Each rejection brings a new draft. The member may have closed the section while sending,
-  // and `open` below doesn't change on a second rejection. Runs before the error scrolls into view.
-  useLayoutEffect(() => { if (draft && section.current) section.current.open = true }, [draft])
+export function ReportForm({ id }: {id: string}) {
+  const section = useRef<HTMLDetailsElement>(null)
+  const reason = useRef<HTMLTextAreaElement>(null)
+  const { draft, form, message } = useDraftForm(reportBooking, id, button, (saved) => {
+    // The member may have closed the section while sending, and must see what is not saved.
+    section.current!.open = !saved
+    if (saved) reason.current!.value = ''
+  })
 
   // Open after a rejection, so a page rendered again without scripts shows the reason and the error.
   return <details ref={section} className="panel section-gap" open={Boolean(draft)}><summary>Report an issue</summary>
     <form className="stack section-gap" {...form}>
       <input type="hidden" name="id" value={id} />
-      <label>Reason for report (visible to admins only)<textarea name="reason" minLength={4} maxLength={600} required defaultValue={draft?.reason} suppressHydrationWarning /></label>
-      {error}
-      <button className="secondary">Submit report</button>
+      <label>Reason for report (visible to admins only)<textarea ref={reason} name="reason" minLength={4} maxLength={600} required defaultValue={draft?.reason} suppressHydrationWarning /></label>
+      {message}
+      <button className="secondary">{button}</button>
     </form>
   </details>
 }
