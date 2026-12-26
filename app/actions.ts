@@ -9,8 +9,9 @@ import { transaction } from '@/lib/db'
 import { id, InputError, kinds, linkedin, loginFlow, loginPath, meetingUrl, pageNumber, text, type Kind } from '@/lib/domain'
 import * as store from '@/lib/store'
 import { loginDone, loginErrors } from '@/lib/login-messages'
+import type { Messages } from '@/lib/page-messages'
 
-function flash(path: string, key: 'error' | 'done', message: string): never {
+function flash<Key extends keyof Messages>(path: string, key: Key, message: Messages[Key]): never {
   redirect(`${path}${path.includes('?') ? '&' : '?'}${key}=${encodeURIComponent(message)}`)
 }
 
@@ -153,7 +154,7 @@ function multiline(form: FormData, name: string) {
 // Without scripts, redirect with only the error for a signed-out member or once the store rejects.
 // A duplicate report still returns its draft, so the member can add to it.
 async function respond<Draft>(
-  form: FormData, draft: Draft, signedOut: string, response: () => Parameters<typeof store.respond>[2],
+  form: FormData, draft: Draft, signedOut: Messages['error'], response: () => Parameters<typeof store.respond>[2],
 ): Promise<Rejected<Draft>> {
   // Next.js adds this header when its scripts send the form.
   const scripted = (await headers()).has('next-action')

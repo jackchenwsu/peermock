@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { calendarEvent, InputError, linkedin, localStart, meetingUrl, text } from '../lib/domain'
+import { calendarEvent, InputError, linkedin, localStart, meetingUrl, text as fieldText } from '../lib/domain'
+
+// These limits belong to no page, so their message isn't listed.
+const text = fieldText as (form: FormData, name: string, label: string, max: number, min?: number) => string
 
 test('canonicalizes LinkedIn profile URL variants and rejects other paths or origins', () => {
   const canonical = 'https://www.linkedin.com/in/first-last'

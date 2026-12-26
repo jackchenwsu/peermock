@@ -3,12 +3,13 @@ import { notFound } from 'next/navigation'
 import { cookies } from 'next/headers'
 import { requireUser } from '@/lib/auth'
 import { pageNumber } from '@/lib/domain'
+import { pageNotice } from '@/lib/page-messages'
 import { adminData, member } from '@/lib/store'
 import { cancelSlot, moderate, reviewApplication, rotateInvite } from '../actions'
 import { CancelDialog } from '../cancel-dialog'
 import { ReportsHeading } from './reports-heading'
 import { LocalTime } from '../local-time'
-import { Frame, Notice, one, type Search } from '../ui'
+import { Frame, Notice, type Search } from '../ui'
 
 export default async function Admin({ searchParams }: {searchParams: Search}) {
   const actor = await requireUser()
@@ -21,7 +22,7 @@ export default async function Admin({ searchParams }: {searchParams: Search}) {
   const invite = jar.get('pm_new_invite')?.value
   const rate = (number: number, total: number) => total ? `${Math.round(number / total * 100)}%` : 'N/A'
   return <Frame signedIn member admin>
-    <h1>Community admin</h1><Notice error={one(query.error)} done={one(query.done)} />
+    <h1>Community admin</h1><Notice {...pageNotice(query)} />
     <section className="panel section-gap">
       <h2>Community invite code</h2><p>Rotating the code invalidates the previous one. New applicants will need the latest code.</p>
       {invite?.startsWith(prefix) && <p className="notice">Copy and share this code with your community: <strong>{invite.slice(prefix.length)}</strong></p>}

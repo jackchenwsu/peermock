@@ -12,9 +12,9 @@ export const loginErrors = {
   resendTooSoon: 'Please wait 60 seconds before requesting another code.',
   codeMissing: 'Enter the code from your email, or request a new one.',
   codeInvalid: 'That code is invalid or expired. Check it or request a new one.',
-}
+} as const
 
-export const loginDone = { resent: 'A new verification code has been requested.' }
+export const loginDone = { resent: 'A new verification code has been requested.' } as const
 
 export function loginNotice(query: Record<string, unknown>) {
   return {

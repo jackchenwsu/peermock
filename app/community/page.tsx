@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { cookies } from 'next/headers'
 import { requireUser } from '@/lib/auth'
 import { kinds } from '@/lib/domain'
+import { pageNotice } from '@/lib/page-messages'
 import { latestApplication, member, myBookings, openSlots, type Application, type Booking, type Member } from '@/lib/store'
 import { bookSlot, cancelSlot, submitProfile } from '../actions'
 import { CancelDialog } from '../cancel-dialog'
@@ -45,12 +46,12 @@ export default async function Community({ searchParams }: {searchParams: Search}
   const tab = active ? one(query.tab) ?? 'find' : 'profile'
   const filter = kinds.find((kind) => kind === query.kind)
   const filters = filter ? [filter] : query.kind === 'all' ? [] : current?.preferences ?? []
-  const notice = <Notice error={one(query.error)} done={one(query.done)} />
+  const notice = pageNotice(query)
   let content: React.ReactNode
 
   if (tab === 'profile') {
     const [latest, jar] = await Promise.all([latestApplication(actor.id), cookies()])
-    content = <Profile current={current} latest={latest} needsInvite={!current && (!jar.has('pm_invite') || Boolean(query.error))} />
+    content = <Profile current={current} latest={latest} needsInvite={!current && (!jar.has('pm_invite') || Boolean(notice.error))} />
   } else if (tab === 'publish') {
     content = <section className="narrow">
       <h1>Publish a session</h1>
@@ -117,6 +118,6 @@ export default async function Community({ searchParams }: {searchParams: Search}
   }
   return <Frame signedIn member={active} admin={active && current?.admin}>
     {active && <div className="subnav"><Link href="/community?tab=profile">Member profile</Link></div>}
-    {notice}{content}
+    <Notice {...notice} />{content}
   </Frame>
 }
