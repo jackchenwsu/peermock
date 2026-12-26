@@ -38,7 +38,7 @@ If you see "You already have a session or booking at this time.", choose a start
 - [ ] **Sam:** select **Cancel booking**. The dialog asks "Cancel your booking?" and names Alex, the interview type and the time. Select **Keep booking**. Nothing changes.
 - [ ] **Sam:** select **Cancel booking** again and confirm with **Cancel booking**. The page says "Canceled."
 - [ ] **Both:** after the cancellation, **My sessions** matches the second row.
-- [ ] **Both:** reload the session details you kept open. They now say "This page could not be found."
+- [ ] **Both:** reload the session details you kept open. They now say "Session canceled", with no details of the session and a button that opens **Find a session**.
 
 | The `Release check 1` session | Alex (host) | Sam (guest) |
 | --- | --- | --- |

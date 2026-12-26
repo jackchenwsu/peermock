@@ -2,7 +2,10 @@ import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { Client } from 'pg'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { moderate } from '../app/actions'
+import { GET as downloadCalendar } from '../app/mock/[id]/calendar/route'
+import MockPage from '../app/mock/[id]/page'
 import { db } from '../lib/db'
 import * as store from '../lib/store'
 import { GET as sendNotifications } from '../app/api/cron/route'
@@ -276,6 +279,103 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
       values ($1,'Coding',now()-interval '2 hours','https://meet.example.test/past') returning id
     ) insert into peermock.bookings (slot_id,guest_id) select id,$2 from slot returning id
   `, [host, guest])).rows[0].id
+
+  await t.test('a session link says canceled only to the host and guest of that booking', async (t) => {
+    const add = async (approved = true) => {
+      const actor = randomUUID()
+      await admin.query('insert into auth.users (id,email) values ($1,$2)', [actor, `${actor}@example.test`])
+      await admin.query('insert into peermock.members (id,nickname,approved_at) values ($1,$2,$3)', [actor, 'Member', approved ? new Date() : null])
+      return actor
+    }
+    const [owner, guest, next, unrelated, applicant] = [await add(), await add(), await add(), await add(), await add(false)]
+    let actor = ''
+    Object.assign(process.env, { NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:1', NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'test-key' })
+    t.mock.method(globalThis, 'fetch', async () => Response.json({ id: actor }))
+    t.mock.method(headers, 'cookies', async () => {
+      const session = { access_token: 'test', refresh_token: 'test', expires_at: Date.now() / 1000 + 3600, user: { id: actor } }
+      return { getAll: () => [{ name: 'sb-127-auth-token', value: JSON.stringify(session) }] }
+    })
+    const sees = async (viewer: string, id: string) => {
+      actor = viewer
+      const params = Promise.resolve({ id })
+      const calendar = (await downloadCalendar(new Request('http://127.0.0.1/'), { params })).status
+      const page = await MockPage({ params }).then((content) => (
+        renderToStaticMarkup(content).includes('<h1>Session canceled</h1>') ? 'canceled' : 'details'
+      ), (error: { digest?: string }) => {
+        assert.equal(error.digest, 'NEXT_HTTP_ERROR_FALLBACK;404')
+        return '404'
+      })
+      assert.equal(calendar, page === 'details' ? 200 : 404)
+      return page
+    }
+    const expectSeen = async (id: string, expected: [string, string][]) => {
+      for (const [index, [viewer, page]] of expected.entries()) assert.equal(await sees(viewer, id), page, `viewer ${index + 1}`)
+      for (const viewer of [unrelated, reviewer, applicant]) assert.equal(await sees(viewer, id), '404')
+    }
+    const book = async (host = owner, by = guest) => {
+      await store.publish(host, slot)
+      const id = (await store.openSlots(by, [])).find(({ host_id }) => host_id === host)!.id
+      return { id, booking: await store.claim(by, id) }
+    }
+
+    await t.test('the guest canceled, then someone else booked it and the host removed it', async () => {
+      const { id, booking } = await book()
+      await expectSeen(booking, [[owner, 'details'], [guest, 'details'], [next, '404']])
+      await store.cancel(guest, id, booking)
+      const first: [string, string][] = [[owner, 'canceled'], [guest, 'canceled'], [next, '404']]
+      await expectSeen(booking, first)
+      const later = await store.claim(next, id)
+      await expectSeen(booking, first)
+      await expectSeen(later, [[owner, 'details'], [next, 'details'], [guest, '404']])
+      await store.cancel(owner, id, later)
+      await expectSeen(booking, first)
+      await expectSeen(later, [[owner, 'canceled'], [next, 'canceled'], [guest, '404']])
+      for (const participant of [owner, next]) {
+        await assert.rejects(store.respond(participant, later, { reason: 'No link' }), /no longer available/)
+        await assert.rejects(store.respond(participant, later, { outcome: 'completed', note: '' }), /no longer available/)
+      }
+      await admin.query("update peermock.slots set starts_at=now()-interval '2 hours' where id=$1", [id])
+      await expectSeen(later, [[owner, 'canceled'], [next, 'canceled'], [guest, '404']])
+      // Links use the booking's ID, never the session's.
+      await expectSeen(id, [[owner, '404'], [guest, '404'], [next, '404']])
+    })
+
+    await t.test('the same guest canceled and booked it again', async () => {
+      const { id, booking } = await book()
+      await store.cancel(guest, id, booking)
+      const again = await store.claim(guest, id)
+      await expectSeen(booking, [[owner, 'canceled'], [guest, 'canceled']])
+      await expectSeen(again, [[owner, 'details'], [guest, 'details']])
+      await store.cancel(owner, id, again)
+    })
+
+    await t.test('an admin removed it', async () => {
+      const { id, booking } = await book()
+      await store.cancel(reviewer, id, null, true)
+      await expectSeen(booking, [[owner, 'canceled'], [guest, 'canceled']])
+    })
+
+    await t.test('the session is withdrawn but its booking was not marked', async () => {
+      const { id, booking } = await book()
+      await admin.query('update peermock.slots set withdrawn_at=now() where id=$1', [id])
+      await expectSeen(booking, [[owner, 'canceled'], [guest, 'canceled']])
+    })
+
+    for (const role of ['host', 'guest']) {
+      await t.test(`the ${role} was suspended`, async () => {
+        const suspended = await add()
+        const { booking } = await (role === 'host' ? book(suspended) : book(owner, suspended))
+        const past = await pastBooking(owner, suspended)
+        await store.suspend(reviewer, suspended)
+        await expectSeen(booking, [[suspended, '404'], [role === 'host' ? guest : owner, 'canceled']])
+        await expectSeen(past, [[suspended, '404'], [owner, 'details']])
+      })
+    }
+
+    await t.test('the ID is unknown or malformed', async () => {
+      for (const id of [randomUUID(), 'not-an-id']) await expectSeen(id, [[owner, '404'], [guest, '404']])
+    })
+  })
 
   await t.test('a repeat report is saved unless its text is identical', async () => {
     const [partner, reporter] = await pair()

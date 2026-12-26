@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation'
 import { Suspense } from 'react'
 import { requireUser } from '@/lib/auth'
 import { isId } from '@/lib/domain'
-import { bookingDetail } from '@/lib/store'
+import { bookingDetail, wasCanceled } from '@/lib/store'
 import { FeedbackForm } from '../../feedback-form'
 import { LocalTime } from '../../local-time'
 import { PageNotice } from '../../page-notice'
@@ -14,7 +14,14 @@ export default async function MockPage({ params }: {params: Promise<{id: string}
   const [actor, { id }] = await Promise.all([requireUser(), params])
   if (!isId(id)) notFound()
   const booking = await bookingDetail(actor.id, id)
-  if (!booking) notFound()
+  if (!booking) {
+    if (!await wasCanceled(actor.id, id)) notFound()
+    return <Frame signedIn member><section className="narrow">
+      <h1>Session canceled</h1>
+      <p>This session was canceled, so this link no longer works.</p>
+      <Link className="button" href="/community">Back to the community page</Link>
+    </section></Frame>
+  }
 
   const ended = booking.starts_at.getTime() + 3600000 <= Date.now()
   // A date that hydrates differently (#41) must not make React rebuild the page, which would drop a rejected draft.

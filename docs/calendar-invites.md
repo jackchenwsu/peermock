@@ -56,7 +56,7 @@ The calendar event does not contain the meeting link. To join:
 2. Open the link in the calendar event, or go to **My sessions** and select **Session details**.
 3. Select **Open meeting**.
 
-If you open the link while signed out, PeerMock asks you to sign in. After that, open the link again or use **My sessions**. If the link leads to a "This page could not be found" page while you are signed in, see [Refresh an event](#refresh-an-event).
+If you open the link while signed out, PeerMock asks you to sign in. After that, open the link again or use **My sessions**. If the link leads to a "Session canceled" or "This page could not be found" page while you are signed in, see [Refresh an event](#refresh-an-event).
 
 ## If the session is canceled
 
@@ -65,7 +65,7 @@ Canceling on PeerMock does not change your calendar, and deleting the calendar e
 After a cancellation:
 
 - **My sessions** shows the booking as **Canceled** under **Past and canceled**. If your partner cancels a session you published, it returns to **Upcoming** as **Waiting for a partner**, because someone else can book it. If they do, that is a new booking and your old event does not match it. See [Refresh an event](#refresh-an-event).
-- The link in your calendar event leads to a "This page could not be found" page.
+- The link in your calendar event leads to a "Session canceled" page.
 - You can no longer download the calendar file for that booking.
 
 Delete the event yourself. In Thunderbird 162.0:
@@ -78,7 +78,7 @@ Delete the event yourself. In Thunderbird 162.0:
 
 There is no automatic refresh. **My sessions** shows your current sessions, but the same time there does not always mean the same booking.
 
-To check, sign in to PeerMock and open the link in your calendar event. If the session details open, it is the same booking. If you see "This page could not be found", the booking was canceled or replaced. Then look in **My sessions** to see which.
+To check, sign in to PeerMock and open the link in your calendar event. If the session details open, it is the same booking. If you see "Session canceled", that booking was canceled, even if the session has been booked again since. Look in **My sessions** for a newer one. If you see "This page could not be found", check that you signed in with the account that made or received the booking.
 
 - **The same booking is still there:** the time is still right. A session's time cannot be changed after it is published.
 - **The booking is canceled:** delete the event.
