@@ -30,6 +30,7 @@ export function Frame({ children, signedIn = false, member = false, admin = fals
     <footer className="footer"><div className="shell">
       <a href="https://github.com/jackchenwsu/peermock/discussions" target="_blank" rel="noreferrer" aria-describedby="feedback-note">Send feedback</a>
       <p id="feedback-note" className="hint">Public on GitHub, and you’ll need an account. Don’t include private details.</p>
+      {!signedIn && <nav className="legal-links" aria-label="Privacy and terms"><Link href="/privacy">Privacy policy</Link><Link href="/terms">Terms of service</Link></nav>}
     </div></footer>
   </>
 }
