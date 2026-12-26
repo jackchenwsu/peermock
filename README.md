@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-PeerMock is a peer mock interview community for software engineering candidates. Members join with an email verification code and a community invite code, then submit their LinkedIn profile and work details for admin review. Approved members can publish and book Coding, System Design, and Behavioral sessions.
+PeerMock is a peer mock interview community for software engineering candidates. Members join with an email verification code, or Google where it is turned on, and a community invite code, then submit their LinkedIn profile and work details for admin review. Approved members can publish and book Coding, System Design, and Behavioral sessions.
 
 Explore the [roadmap](ROADMAP.md), [ask a question](https://github.com/jackchenwsu/peermock/discussions) or [report a bug or request a feature](https://github.com/jackchenwsu/peermock/issues/new/choose).
 
@@ -42,6 +42,21 @@ For a frontend preview only, run `npm run dev` in a fresh checkout. For a separa
 5. Deploy the Next.js project with Vercel and connect `peermock.com`. Set `APP_URL` to `https://peermock.com`, configure a random `CRON_SECRET`, and add the remaining environment variables.
 6. After the site is available, add `peermock_app_url` and `peermock_cron_secret` to Supabase Vault with the production site URL and the same secret configured in Vercel. Run the [notification scheduler](supabase/ops/schedule-notifications.sql) in the SQL Editor. Confirm in Cron history and the HTTP response that the job calls `/api/cron` every five minutes and receives HTTP 200. See the [Supabase Cron guide](https://supabase.com/docs/guides/cron).
 7. Sign in as the admin with an email verification code and generate the first invite code from the Admin page. Copy and share the code with the community. For the pilot, invite 30–50 people, prepare 10–15 sessions, and track review time, booking rate, and session completion rate in the Admin page.
+
+### Optional: sign in with Google
+
+The site uses only the email code until `GOOGLE_SIGN_IN_ENABLED` is `true`. Follow these steps in order. The Google client secret belongs only in the Supabase dashboard.
+
+1. In Supabase **Authentication → Sign In / Providers**, check that **Confirm email** is on. Supabase links a Google account to an existing member only by a verified email address, and this setting makes that check reliable.
+2. In [Google Auth Platform](https://console.cloud.google.com/auth/overview), fill in the branding, choose the **External** audience, and add only the `openid`, `userinfo.email` and `userinfo.profile` scopes. Create a **Web application** client with the authorized redirect URI `https://<project-ref>.supabase.co/auth/v1/callback`, then publish the app. Google requires a home page and a privacy policy page for a published app.
+3. In the Supabase **Google** provider, enter the client ID and secret. Leave **Skip nonce check** and **Allow users without an email** off. In **Authentication → URL Configuration**, set the Site URL to `https://peermock.com` and add the redirect URLs `https://peermock.com/auth/callback` and `https://peermock.com/auth/callback?mode=join`.
+4. In Vercel, set `GOOGLE_SIGN_IN_ENABLED` to `true` for Production and redeploy.
+
+Google returns people to the address in `APP_URL`. To stop using Google, clear the variable and redeploy, then turn off the Google provider in Supabase. Members keep their accounts and sign in with the email code for the address on their account.
+
+Google can report an address as unverified. Supabase then refuses the sign-in, and if the address already belongs to a member it keeps that Google account as a separate user with no email. The site does not sign anyone in to such a user, even after Google verifies the address; the member uses the email code instead. To let that Google account link normally, delete the user with no email in Supabase **Authentication → Users**, then have the member try Google again.
+
+The app keeps no Google name, picture, account ID or token in its own tables or cookies. Supabase Auth keeps the Google account ID, email, name and picture address in its `auth` schema. See the [Supabase Google guide](https://supabase.com/docs/guides/auth/social-login/auth-google) and [identity linking](https://supabase.com/docs/guides/auth/auth-identity-linking).
 
 During development, you can trigger the notification job manually. The request must include the same secret as the local deployment configuration.
 

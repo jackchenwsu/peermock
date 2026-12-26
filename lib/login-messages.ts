@@ -1,3 +1,5 @@
+import { googleProblems } from './google'
+
 // Every message the sign-in page can show. The address selects one, so a message missing here does not appear.
 export const loginErrors = {
   notConfigured: 'Sign-in is not configured yet.',
@@ -18,7 +20,7 @@ export const loginDone = { resent: 'A new verification code has been requested.'
 
 export function loginNotice(query: Record<string, unknown>) {
   return {
-    error: Object.values(loginErrors).find((message) => message === query.error),
+    error: [...Object.values(loginErrors), ...Object.values(googleProblems)].find((message) => message === query.error),
     done: Object.values(loginDone).find((message) => message === query.done),
   }
 }

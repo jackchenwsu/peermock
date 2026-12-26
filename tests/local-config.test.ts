@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
-import { smokeSettings } from '../scripts/local-config.mjs'
+import { appEnvironment, smokeSettings } from '../scripts/local-config.mjs'
 
 const local = {
   APP_URL: 'http://127.0.0.1:3000',
@@ -12,6 +12,11 @@ const local = {
   DATABASE_URL: 'postgresql://peermock_app:local-password@127.0.0.1:54322/postgres',
   MAILPIT_URL: 'http://127.0.0.1:54324',
 }
+
+test('local Google sign-in stays off unless the local settings turn it on', () => {
+  assert.equal(appEnvironment(local).GOOGLE_SIGN_IN_ENABLED, '')
+  assert.equal(appEnvironment({ ...local, GOOGLE_SIGN_IN_ENABLED: 'true' }).GOOGLE_SIGN_IN_ENABLED, 'true')
+})
 
 const lookalikes = ['127.0.0.1.example.test', '127.0.0.1@app.example.test', 'app.example.test', 'localhost.example.test', '0.0.0.0', '127.0.0.1:1@app.example.test']
 

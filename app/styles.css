@@ -56,6 +56,13 @@ a { overflow-wrap: anywhere; }
 .button:hover, button:hover { filter: brightness(1.1); }
 button:disabled { opacity: .55; cursor: default; filter: none; }
 .secondary { color: var(--green); background: transparent; border-color: #7e9f8c; }
+.google { margin-bottom: 1rem; }
+.google-button { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 44px; padding: 10px 12px; border-color: #747775; background: #fff; color: #1f1f1f; font: 500 14px/20px "Google Sans", Roboto, Arial, sans-serif; }
+.google-button:hover { filter: none; box-shadow: 0 1px 3px rgb(60 64 67 / .4); }
+.google-button img { flex: none; }
+.google .hint { margin-top: .5rem; }
+.or { display: flex; align-items: center; gap: .8rem; margin-top: 1rem; font-size: .9rem; }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 .danger { color: #762b20; border-color: #b67d72; background: transparent; }
 .quiet { color: var(--green); background: transparent; border: 0; padding-inline: .25rem; }
 .actions, .options { display: flex; gap: .65rem; flex-wrap: wrap; align-items: center; }
