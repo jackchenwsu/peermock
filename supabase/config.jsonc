@@ -4,7 +4,7 @@
   "db": { "major_version": 17, "seed": { "enabled": false } },
   "local_smtp": { "enabled": true },
   "auth": {
-    "site_url": "http://localhost:3000",
+    "site_url": "http://127.0.0.1:3000",
     "enable_signup": true,
     "rate_limit": { "email_sent": 60 },
     "email": {

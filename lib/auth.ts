@@ -9,6 +9,8 @@ export async function auth() {
   const jar = await cookies()
   return createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
     cookies: {
+      // The user record can hold details from Google, so the cookie only gets the session tokens.
+      encode: 'tokens-only',
       getAll: () => jar.getAll(),
       setAll(values) {
         try {

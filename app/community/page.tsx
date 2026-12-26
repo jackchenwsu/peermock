@@ -1,14 +1,14 @@
 import Link from 'next/link'
 import { cookies } from 'next/headers'
 import { requireUser } from '@/lib/auth'
-import { kinds } from '@/lib/domain'
+import { inviteFor, kinds } from '@/lib/domain'
 import { latestApplication, member, myBookings, openSlots, type Application, type Booking, type Member } from '@/lib/store'
 import { bookSlot, cancelSlot, submitProfile } from '../actions'
 import { CancelDialog } from '../cancel-dialog'
 import { LocalTime, PublishForm } from '../local-time'
 import { Frame, Notice, one, type Search } from '../ui'
 
-function Profile({ current, latest, needsInvite }: {current?: Member; latest?: Application; needsInvite: boolean}) {
+function Profile({ current, latest, email, needsInvite }: {current?: Member; latest?: Application; email?: string; needsInvite: boolean}) {
   if (current?.suspended) return <section className="narrow"><h1>Account suspended</h1><p>Contact a community admin if you have questions.</p></section>
   const pending = latest?.status === 'pending'
   return <section className="narrow">
@@ -16,6 +16,7 @@ function Profile({ current, latest, needsInvite }: {current?: Member; latest?: A
     {pending && <div className="notice" role="status">Your profile is under review. We’ll email you when an admin has reviewed it.</div>}
     {latest?.status === 'changes' && <div className="notice" role="status">Please update your profile. {latest.reason}</div>}
     {current?.approved_at && <p className="trust">Professional profile verified · <LocalTime iso={current.approved_at.toISOString()} /></p>}
+    {!current && email && <p>You’re signed in as <strong>{email}</strong>. If you already have a PeerMock profile, sign out and use the email address you joined with.</p>}
     {pending ? <dl className="panel summary">
       <dt>Community name</dt><dd>{current?.nickname}</dd><dt>Company and title</dt><dd>{latest.company} · {latest.title}</dd>
       <dt>LinkedIn profile</dt><dd><a href={latest.linkedin} target="_blank" rel="noreferrer">{latest.linkedin}</a></dd>
@@ -50,7 +51,8 @@ export default async function Community({ searchParams }: {searchParams: Search}
 
   if (tab === 'profile') {
     const [latest, jar] = await Promise.all([latestApplication(actor.id), cookies()])
-    content = <Profile current={current} latest={latest} needsInvite={!current && (!jar.has('pm_invite') || Boolean(query.error))} />
+    content = <Profile current={current} latest={latest} email={actor.email}
+      needsInvite={!current && (!inviteFor(jar.get('pm_invite')?.value, actor.email) || Boolean(query.error))} />
   } else if (tab === 'publish') {
     content = <section className="narrow">
       <h1>Publish a session</h1>

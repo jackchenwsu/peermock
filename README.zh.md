@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-PeerMock 是仅向现有求职社区开放的双向模拟面试网站。成员通过邮箱验证码和社区邀请码提交 LinkedIn 职业资料。管理员核对工作经历后，成员可以发布和认领 Coding、System Design 和 Behavioral 时段。
+PeerMock 是仅向现有求职社区开放的双向模拟面试网站。成员通过邮箱验证码（或已开启的 Google 登录）和社区邀请码提交 LinkedIn 职业资料。管理员核对工作经历后，成员可以发布和认领 Coding、System Design 和 Behavioral 时段。
 
 查看[开发路线图](ROADMAP.md)，在[讨论区](https://github.com/jackchenwsu/peermock/discussions)提问，或[报告问题和提交功能建议](https://github.com/jackchenwsu/peermock/issues/new/choose)。
 
@@ -42,6 +42,19 @@ npm run dev:local
 5. 使用 Vercel 部署 Next.js 项目并绑定 `peermock.com`。将 `APP_URL` 设为 `https://peermock.com`，设置随机的 `CRON_SECRET` 与其他环境变量。
 6. 网站可访问后，在 Supabase Vault 添加 `peermock_app_url` 和 `peermock_cron_secret`，分别填写正式网站地址和与 Vercel 一致的密钥。在 SQL Editor 执行通知调度脚本，再通过 Cron 历史和 HTTP 响应确认任务每五分钟调用一次 `/api/cron` 并返回 200。[通知调度脚本](supabase/ops/schedule-notifications.sql) · [Supabase Cron](https://supabase.com/docs/guides/cron)
 7. 管理员用邮箱验证码登录，通过「管理」生成首个邀请码。复制邀请码后在社区内分享。先邀请 30–50 人试点，准备 10–15 个时段，在管理页观察审核耗时、时段认领率和双方确认完成率。
+
+### 可选：Google 登录
+
+`GOOGLE_SIGN_IN_ENABLED` 设为 `true` 之前，网站只使用邮箱验证码。请按顺序操作。Google 客户端密钥只填写在 Supabase 控制台。
+
+1. 在 Supabase **Authentication → Sign In / Providers** 确认 **Confirm email** 已开启。Supabase 只按已验证的邮箱把 Google 账号关联到现有成员，此设置保证该判断可靠。
+2. 在 [Google Auth Platform](https://console.cloud.google.com/auth/overview) 填写品牌信息，受众选择 **External**，只添加 `openid`、`userinfo.email` 和 `userinfo.profile` 权限。创建 **Web application** 客户端，授权重定向 URI 填 `https://<project-ref>.supabase.co/auth/v1/callback`，然后发布应用。Google 要求已发布的应用提供首页和隐私政策页面。
+3. 在 Supabase 的 **Google** provider 填写客户端 ID 和密钥，保持 **Skip nonce check** 和 **Allow users without an email** 关闭。在 **Authentication → URL Configuration** 将 Site URL 设为 `https://peermock.com`，并添加重定向 URL `https://peermock.com/auth/callback` 和 `https://peermock.com/auth/callback?mode=join`。
+4. 在 Vercel 为 Production 设置 `GOOGLE_SIGN_IN_ENABLED=true`，然后重新部署。
+
+登录后会返回 `APP_URL` 中的地址。停用时，清空该变量并重新部署，再关闭 Supabase 的 Google provider。成员账号保持不变，可用账号上的邮箱接收验证码登录。
+
+应用自己的数据表和 cookie 不保留 Google 姓名、头像、账号 ID 或令牌。Supabase Auth 会在其 `auth` schema 中保存 Google 账号 ID、邮箱、姓名和头像地址。[Supabase Google 指南](https://supabase.com/docs/guides/auth/social-login/auth-google) · [身份关联](https://supabase.com/docs/guides/auth/auth-identity-linking)
 
 开发阶段可手动触发通知任务。请求必须携带与部署配置相同的密钥。
 

@@ -24,6 +24,14 @@ To check onboarding, join with an unused address such as `new@example.test` and 
 
 Setup writes only local app credentials and the Mailpit address to the ignored `.env.peermock.local` file. Use `npm run dev:local` to load it. This command overrides the app's database and authentication settings and disables external notification delivery. Mailpit receives authentication codes. The notification tests simulate Resend separately.
 
+Local sign-in uses the email code and needs no Google account. To see the Google button, add `GOOGLE_SIGN_IN_ENABLED=true` to `.env.peermock.local` and restart `npm run dev:local`. Without a Google provider, choosing it returns to the sign-in page with a message. Setup rewrites this file, so add the line again after running it. To complete a real sign-in, use your own Google test client with the authorized redirect URI `<NEXT_PUBLIC_SUPABASE_URL>/auth/v1/callback`, and add this inside `auth` in `supabase/config.jsonc` before running setup. Export both values in your shell and do not commit this change.
+
+```jsonc
+"external": {
+  "google": { "enabled": true, "client_id": "env(PEERMOCK_GOOGLE_CLIENT_ID)", "secret": "env(PEERMOCK_GOOGLE_SECRET)" }
+}
+```
+
 Stop Next.js with Ctrl+C, then use `npm run stop:local` to stop Supabase and keep its data. To resume, run setup again before starting Next.js. Setup refreshes the local database password and applies pending migrations. It preserves existing demo rows and rotated invites. If demo sessions have expired, publish a new session.
 
 ### Check joining in a browser

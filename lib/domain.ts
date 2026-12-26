@@ -37,6 +37,16 @@ export function loginPath(flow: LoginFlow, step?: 'code') {
   return query ? `/login?${query}` : '/login'
 }
 
+// The invite entered with one email address does not cover an account that signed in with another.
+export function inviteFor(cookie: string | undefined, email: string | undefined): string | undefined {
+  try {
+    const invite = JSON.parse(cookie ?? '')
+    return email && invite?.email === email.toLowerCase() ? invite.digest : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export function linkedin(value: string) {
   const invalid = () => new InputError('Enter a valid LinkedIn profile URL, such as https://www.linkedin.com/in/your-name.')
   let url: URL

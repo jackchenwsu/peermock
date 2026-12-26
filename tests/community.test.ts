@@ -20,15 +20,18 @@ const showAll = '<a class="button secondary" href="/community?kind=all">Show all
 
 type Options = {
   kind?: string; tab?: string; preferences?: Kind[]; open?: Kind[]; joined?: boolean; approved?: boolean; status?: string
-  mine?: Booking[]; fetched?: () => void
+  mine?: Booking[]; fetched?: () => void; invitedEmail?: string
 }
 
 async function page(t: TestContext, {
-  kind, tab, preferences = [], open = [], joined = true, approved = true, status, mine = [], fetched,
+  kind, tab, preferences = [], open = [], joined = true, approved = true, status, mine = [], fetched, invitedEmail,
 }: Options) {
   const session = { access_token: 'test', refresh_token: 'test', expires_at: Date.now() / 1000 + 3600, user: actor }
   const cookie = { name: 'sb-127-auth-token', value: JSON.stringify(session) }
-  t.mock.method(headers, 'cookies', async () => ({ getAll: () => [cookie], has: () => false }))
+  t.mock.method(headers, 'cookies', async () => ({
+    getAll: () => [cookie],
+    get: (name: string) => name === 'pm_invite' && invitedEmail ? { name, value: JSON.stringify({ email: invitedEmail, digest: 'digest' }) } : undefined,
+  }))
   t.mock.method(globalThis, 'fetch', async () => Response.json(actor))
   t.mock.method(Pool.prototype, 'query', async (sql: string, [value]: [string | Kind[]]) => {
     if (sql.includes('from peermock.members where id=$1')) {
@@ -90,6 +93,19 @@ for (const [name, options, checked] of [
     assert.ok(!/required/.test(fieldset))
   })
 }
+
+test('a new applicant enters the invite code unless they already did for this address', async (t) => {
+  for (const [options, asked] of [
+    [{ joined: false }, true],
+    [{ joined: false, invitedEmail: 'other@example.test' }, true],
+    [{ joined: false, invitedEmail: actor.email }, false],
+    [{ approved: false, status: 'changes' }, false],
+  ] as [Options, boolean][]) {
+    const html = await page(t, options)
+    assert.equal(html.includes('name="invite"'), asked)
+    assert.equal(html.includes(`signed in as <strong>${actor.email}</strong>`), options.joined === false)
+  }
+})
 
 const now = Date.parse('2030-01-15T12:00:00Z')
 const minute = 60_000
