@@ -2,7 +2,8 @@ import Link from 'next/link'
 import { cookies } from 'next/headers'
 import { resendCode, sendCode, verifyCode } from '../actions'
 import { loginFlow, loginPath } from '@/lib/domain'
-import { Frame, Notice, one, type Search } from '../ui'
+import { loginNotice } from '@/lib/login-messages'
+import { Frame, Notice, type Search } from '../ui'
 
 export default async function Login({ searchParams }: {searchParams: Search}) {
   const query = await searchParams
@@ -11,7 +12,7 @@ export default async function Login({ searchParams }: {searchParams: Search}) {
   const email = query.step === 'code' ? (await cookies()).get('pm_email')?.value : undefined
   return <Frame><section className="narrow">
     <h1>{email ? 'Verify your email' : join ? 'Join PeerMock' : 'Member sign in'}</h1>
-    <Notice error={one(query.error)} done={one(query.done)} />
+    <Notice {...loginNotice(query)} />
     {/* Distinct keys stop React from reusing an input, and the text typed in it, between the two forms. */}
     {email ? <form key="verify" className="panel stack" action={verifyCode}>
       <input type="hidden" name="mode" value={mode} />
