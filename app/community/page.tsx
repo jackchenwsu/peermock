@@ -87,6 +87,7 @@ export default async function Community({ searchParams }: {searchParams: Search}
             <p className="kind">{slot.kind}</p><h3><LocalTime iso={slot.starts_at.toISOString()} /></h3>
             <p>{canceled ? 'Canceled' : activeBooking ? `Partner · ${slot.partner}` : future ? 'Waiting for a partner' : hasEnded(slot) ? 'Session ended' : 'In progress'}</p>
             {slot.topic && <p>{slot.topic}</p>}
+            {slot.host_id === actor.id && slot.canceled_at && <p className="hint">The booking was canceled, so this session is closed. You can publish a new session with a new meeting link.</p>}
             <div className="actions">
               {activeBooking && <Link className="button secondary" href={`/mock/${slot.booking_id}`}>Session details</Link>}
               {future && !canceled && <CancelDialog action={cancelSlot} id={slot.id} booking={slot.booking_id}

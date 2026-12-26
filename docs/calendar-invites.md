@@ -63,7 +63,7 @@ Canceling on PeerMock does not change your calendar, and deleting the calendar e
 
 After a cancellation:
 
-- **My sessions** shows the booking as **Canceled** under **Past and canceled**. If your partner cancels a session you published, it returns to **Upcoming** as **Waiting for a partner**, because someone else can book it. If they do, that is a new booking and your old event does not match it. See [Refresh an event](#refresh-an-event).
+- **My sessions** shows the session as **Canceled** under **Past and canceled**. The session is closed, and nobody can book it again. If you published it, you can publish a new session with a new meeting link, even at the same time. Your old event does not match the new session. See [Refresh an event](#refresh-an-event).
 - The link in your calendar event leads to a "Session canceled" page.
 - You can no longer download the calendar file for that booking.
 
@@ -77,11 +77,11 @@ Delete the event yourself. In Thunderbird 162.0:
 
 There is no automatic refresh. **My sessions** shows your current sessions, but the same time there does not always mean the same booking.
 
-To check, open the link in your calendar event and sign in if asked. If the session details open, it is the same booking. If you see "Session canceled", that booking was canceled, even if the session has been booked again since. Look in **My sessions** for a newer one. If you see "This page could not be found", check that you signed in with the account that made or received the booking.
+To check, open the link in your calendar event and sign in if asked. If the session details open, it is the same booking. If you see "Session canceled", that booking was canceled. Look in **My sessions** for a newer one. If you see "This page could not be found", check that you signed in with the account that made or received the booking.
 
 - **The same booking is still there:** the time is still right. A session's time cannot be changed after it is published.
 - **The booking is canceled:** delete the event.
-- **A new booking replaced it:** you booked the session again, or someone else booked a session you published. This is a new booking, even at the same time. Delete the old event first, then download and import the new file.
+- **A new session replaced it:** the host published a new session and it was booked. This is a new booking, even at the same time. Delete the old event first, then download and import the new file.
 - **You deleted the event by mistake:** download the file again and import it.
 
 You do not need to import the same booking twice. In Thunderbird 162.0, a second import showed an error and left the first event as it was. Other apps may behave differently, so delete the old event before you import again.

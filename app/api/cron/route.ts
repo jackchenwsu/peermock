@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { db } from '@/lib/db'
+import { notClosed } from '@/lib/store'
 
 export const runtime = 'nodejs'
 export const maxDuration = 55
@@ -27,8 +28,9 @@ function authorized(request: Request, secret: string) {
 }
 
 async function recipient(job: Notification) {
-  const result = await db().query<{ email: string; eligible: boolean }>(`
-    select peermock.notification_email(n.id) as email, case
+  const result = await db().query<{ email: string; eligible: boolean; host_closed: boolean | null }>(`
+    select peermock.notification_email(n.id) as email,
+      n.kind='canceled' and s.host_id=n.member_id and not m.suspended and not (${notClosed}) as host_closed, case
       when n.kind in ('approved','changes') then not m.suspended and a.status=n.kind
         and not exists (
           select 1 from peermock.applications newer
@@ -46,7 +48,7 @@ async function recipient(job: Notification) {
     where n.id=$1
   `, [job.id])
   const row = result.rows[0]
-  return row?.eligible ? row.email : undefined
+  return row?.eligible ? row : undefined
 }
 
 export async function GET(request: Request) {
@@ -77,12 +79,14 @@ export async function GET(request: Request) {
       if (!terminal) {
         const path = job.kind === 'approved' || job.kind === 'changes' ? '/community?tab=profile' :
           job.kind === 'canceled' ? '/community?tab=mine' : `/mock/${job.ref_id}`
+        // Only an active host can publish again.
+        const next = target.host_closed ? ' The booking was canceled, so this session is closed. You can publish a new session with a new meeting link.' : ''
         try {
           const response = await fetch('https://api.resend.com/emails', {
             method: 'POST',
             headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'Idempotency-Key': job.id },
-            body: JSON.stringify({ from, to: target, subject: subjects[job.kind],
-              text: `${subjects[job.kind]}. Sign in to view details:\n${new URL(path, appUrl).href}` }),
+            body: JSON.stringify({ from, to: target.email, subject: subjects[job.kind],
+              text: `${subjects[job.kind]}.${next} Sign in to view details:\n${new URL(path, appUrl).href}` }),
             signal: AbortSignal.timeout(8000),
           })
           if (response.ok) {
