@@ -1,12 +1,16 @@
 'use client'
 
+import { useState } from 'react'
 import { saveFeedback } from './actions'
 import { useDraftForm } from './draft-form'
 import { NoteField } from './note-field'
 
-export function FeedbackForm({ id, outcome, note }: {id: string; outcome: string; note: string}) {
-  const { draft, form, error } = useDraftForm(saveFeedback, id)
-  const shown = draft ?? { outcome, note }
+export function FeedbackForm({ member, id, outcome, note }: {member: string; id: string; outcome: string; note: string}) {
+  const { draft, form, message } = useDraftForm({
+    action: saveFeedback, member, id, button: 'Save feedback', done: 'Feedback saved.', stored: { outcome, note },
+  })
+  // Fixed from the start. When the page refreshes, useDraftForm decides whether the fields change.
+  const [shown] = useState(draft ?? { outcome, note })
 
   return <form className="stack" {...form}>
     <input type="hidden" name="id" value={id} />
@@ -14,7 +18,7 @@ export function FeedbackForm({ id, outcome, note }: {id: string; outcome: string
       <option value="" disabled>Select an outcome</option><option value="completed">Completed</option><option value="no_show">Partner didn’t show</option>
     </select></label>
     <NoteField>{shown.note}</NoteField>
-    {error}
+    {message}
     <button className="secondary">Save feedback</button>
   </form>
 }
