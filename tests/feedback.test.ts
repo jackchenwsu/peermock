@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
-import { createElement } from 'react'
+import { act, createElement } from 'react'
 import { Pool } from 'pg'
 import { reportBooking, saveFeedback } from '../app/actions'
 import { FeedbackForm } from '../app/feedback-form'
@@ -261,18 +261,28 @@ const lost = 'We couldn’t confirm that this was saved. What you wrote is still
 function page(t: TestContext, { stored = { outcome: '', note: '' } } = {}) {
   const waiting: { resolve: () => void; reject: (error: Error) => void }[] = []
   const saved = setup(t, { answer: () => new Promise<void>((resolve, reject) => waiting.push({ resolve, reject })) })
+  // Lets act run React's work here. The tests above let React schedule its own.
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   let root = createRoot(container as never)
-  t.after(() => flushSync(() => root.unmount()))
+  t.after(() => {
+    act(() => root.unmount())
+    Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT')
+  })
   // The page as the server rendered it with this feedback.
-  const show = (feedback = stored, member = actor.id) => flushSync(() => root.render([
+  const show = (feedback = stored, member = actor.id) => act(() => root.render([
     createElement(PageNotice, { key: 'notice' }),
     createElement(FeedbackForm, { key: 'feedback', member, id: booking, ...feedback }),
     createElement(ReportForm, { key: 'report', member, id: booking }),
   ]))
   show()
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 30))
+  // The save takes a few turns of the event loop. Then act finishes everything React has left to do, however long that takes.
+  // A fixed delay can end first on a busy computer, because React continues slow work in a later turn.
+  const settle = (start: () => void) => act(async () => {
+    start()
+    for (let turn = 0; turn < 10; turn++) await new Promise((resolve) => setImmediate(resolve))
+  })
   return {
-    saved, waiting, settle, show,
+    saved, waiting, show,
     get feedback() { return container.all('form')[0] },
     get reporting() { return container.all('form')[1] },
     get note() { return container.all('textarea')[0] },
@@ -282,24 +292,18 @@ function page(t: TestContext, { stored = { outcome: '', note: '' } } = {}) {
     messages: () => container.all('p').filter((item) => item.attributes.has('role')).map((item) => item.text),
     type(field: ReturnType<typeof container.all>[number], value: string) {
       field.value = value
-      flushSync(() => field.dispatch('input'))
+      act(() => { field.dispatch('input') })
     },
-    async submit(form: ReturnType<typeof container.all>[number]) {
-      flushSync(() => form.dispatch('submit'))
-      await settle()
-    },
+    submit: (form: ReturnType<typeof container.all>[number]) => settle(() => form.dispatch('submit')),
     async answer(error?: Error) {
       const next = waiting.shift()!
-      if (error) next.reject(error)
-      else next.resolve()
-      await settle()
+      await settle(() => error ? next.reject(error) : next.resolve())
     },
-    leave() { flushSync(() => root.unmount()) },
+    leave() { act(() => root.unmount()) },
     // Back shows the page the browser kept, which can be older than what is stored now.
     async back(feedback = stored, member = actor.id) {
       root = createRoot(container as never)
-      show(feedback, member)
-      await settle()
+      await settle(() => show(feedback, member))
     },
   }
 }
