@@ -106,15 +106,6 @@ export async function continueWithGoogle(form: FormData) {
   redirect(location ?? googleProblemPath(mode, 'unreachable', session))
 }
 
-export async function logout() {
-  await (await auth()).auth.signOut()
-  const jar = await cookies()
-  jar.delete('pm_invite')
-  jar.delete('pm_email')
-  jar.delete('pm_new_invite')
-  redirect('/')
-}
-
 export async function submitProfile(form: FormData) {
   const actor = await requireUser()
   await perform('/community?tab=profile', async () => {
