@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg'
 import { db, transaction } from './db'
 import { InputError, type Kind } from './domain'
+import { profileTaken } from './page-messages'
 
 export type Member = {
   id: string
@@ -84,7 +85,7 @@ export async function submitApplication(actor: string, profile: {
       union all
       select 1 from peermock.applications where linkedin=$1 and member_id<>$2 and status='pending'
     `, [profile.linkedin, actor])
-    if (taken.rowCount) throw new InputError('That profile cannot be linked. Contact a community admin for help.')
+    if (taken.rowCount) throw new InputError(profileTaken)
     await client.query(`
       insert into peermock.members (id,nickname,preferences) values ($1,$2,$3)
       on conflict (id) do update set nickname=excluded.nickname, preferences=excluded.preferences
