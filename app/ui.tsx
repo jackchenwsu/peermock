@@ -1,5 +1,4 @@
 import Link from 'next/link'
-import { logout } from './actions'
 
 export type Search = Promise<Record<string, string | string[] | undefined>>
 
@@ -23,7 +22,7 @@ export function Frame({ children, signedIn = false, member = false, admin = fals
       <nav aria-label="Main navigation">
         {member && <><Link href="/community">Find a session</Link><Link href="/community?tab=mine">My sessions</Link></>}
         {admin && <Link href="/admin">Admin</Link>}
-        {signedIn ? <form action={logout}><button className="quiet">Sign out</button></form> : <Link href="/login">Sign in</Link>}
+        {signedIn ? <form action="/auth/sign-out" method="post"><button className="quiet">Sign out</button></form> : <Link href="/login">Sign in</Link>}
       </nav>
     </div></header>
     <main id="main-content" tabIndex={-1} className="shell main">{children}</main>

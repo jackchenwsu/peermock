@@ -28,12 +28,16 @@ export function extraFields(token: string): string[] | undefined {
   }).map(([key]) => key)
 }
 
-async function request(path: string, method: string, body: unknown, signal: AbortSignal, token?: string) {
+function send(path: string, method: string, body: unknown, signal: AbortSignal, token?: string) {
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!
-  const response = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/auth/v1/${path}`, {
+  return fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/auth/v1/${path}`, {
     method, signal, cache: 'no-store', body: JSON.stringify(body),
     headers: { apikey: key, 'Content-Type': 'application/json', ...token && { Authorization: `Bearer ${token}` } },
   })
+}
+
+async function request(...values: Parameters<typeof send>) {
+  const response = await send(...values)
   if (!response.ok) throw new Error('Session request failed')
   return response.json()
 }
@@ -103,5 +107,43 @@ export function sessionCookies(store: Store, { refreshing = false } = {}) {
       }
       await latest.written
     },
+  }
+}
+
+export const isSignInCookie = (name: string) => /^sb-.+-(auth-token|code-verifier)(\.\d+)?$/.test(name)
+export const hasSession = (values: { name: string }[]) => values.some(({ name }) => /^sb-.+-auth-token(\.\d+)?$/.test(name))
+
+// Supabase's answers for a session that no longer exists.
+const ended = ['session_not_found', 'session_expired', 'refresh_token_not_found', 'user_not_found']
+
+async function confirms(response: Response) {
+  if (response.ok) return true
+  const { code, error_code } = await response.json()
+  return ended.includes(error_code ?? code)
+}
+
+// Signs the member out in every browser. False means Supabase did not confirm it in time.
+// The Supabase client would retry a failed refresh for up to 30 seconds and take any 401, 403 or 404 as confirmation.
+// This never writes cookies, so a late answer cannot bring a session back.
+export async function endSessions(values: { name: string; value: string }[]) {
+  let session: Tokens & { expires_at?: number }
+  try {
+    const key = `sb-${new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).hostname.split('.')[0]}-auth-token`
+    session = decode((await read(key, values))!)
+    if (!session.refresh_token) return true
+  } catch {
+    return true
+  }
+  const signal = AbortSignal.timeout(5_000)
+  try {
+    let token = session.access_token
+    if (!token || (session.expires_at ?? 0) < Date.now() / 1000 + 30) {
+      const response = await send('token?grant_type=refresh_token', 'POST', { refresh_token: session.refresh_token }, signal)
+      if (!response.ok) return await confirms(response)
+      token = (await response.json()).access_token
+    }
+    return await confirms(await send('logout?scope=global', 'POST', {}, signal, token))
+  } catch {
+    return false
   }
 }

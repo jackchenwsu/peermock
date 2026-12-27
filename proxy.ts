@@ -31,4 +31,10 @@ export async function proxy(request: NextRequest) {
   return response
 }
 
-export const config = { matcher: ['/((?!api/cron|auth/callback|_next/static|_next/image|favicon.ico).*)'] }
+// A link prefetch must not store a session: its answer can arrive after signing out and would bring the session back.
+export const config = {
+  matcher: [{
+    source: '/((?!api/cron|auth/callback|auth/sign-out|_next/static|_next/image|favicon.ico).*)',
+    missing: [{ type: 'header', key: 'next-router-prefetch' }],
+  }],
+}

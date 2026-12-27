@@ -8,7 +8,7 @@ import { loginPath, returnSession } from './domain'
 import { sessionCookies } from './session'
 import { member } from './store'
 
-// For signing in and out, where cookies can be written.
+// For signing in, where cookies can be written.
 export async function auth() {
   const jar = await cookies()
   const client = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
