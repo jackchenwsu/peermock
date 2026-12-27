@@ -76,7 +76,7 @@ Do not remove the demo sessions. Setup does not bring them back.
 
 Use the demo session with the topic `Teamwork`. It has already ended, and both members can open it from **Past and canceled** in **My sessions**. Answers from an earlier run stay in the form, so write a new note each time.
 
-- [ ] **Sam:** select **Session details**. Under **Interview feedback**, choose **Completed**, enter a fictional note such as `Clear examples 1`, and select **Save feedback**. The page says "Submitted."
+- [ ] **Sam:** select **Session details**. Under **Interview feedback**, choose **Completed**, enter a fictional note such as `Clear examples 1`, and select **Save feedback**. The page says "Feedback saved."
 - [ ] **Alex:** open the same session. Sam's note is under **Feedback from your partner**.
 - [ ] **Alex:** choose **Completed**, enter a different note and save. The page says "Both partners marked this session complete".
 - [ ] **Sam:** reload. Alex's note is there, and Sam's own answers are still in the form.

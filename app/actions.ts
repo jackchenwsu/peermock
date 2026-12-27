@@ -181,8 +181,8 @@ function multiline(form: FormData, name: string) {
 // Without scripts, redirect with only the error for a signed-out member or once the store rejects.
 // A duplicate report still returns its draft, so the member can add to it.
 async function respond<Draft>(
-  form: FormData, draft: Draft, signedOut: Messages['error'], response: () => Parameters<typeof store.respond>[2],
-): Promise<Rejected<Draft>> {
+  form: FormData, draft: Draft, signedOut: Messages['error'], done: Messages['done'], response: () => Parameters<typeof store.respond>[2],
+): Promise<Rejected<Draft> | null> {
   // Next.js adds this header when its scripts send the form.
   const scripted = (await headers()).has('next-action')
   const actor = scripted ? await user() : await requireUser()
@@ -202,14 +202,16 @@ async function respond<Draft>(
   const path = `/mock/${id(form)}`
   // After a rejection clears the address, the browser would otherwise reuse the page from an earlier save.
   revalidatePath(path)
-  flash(path, 'done', 'Submitted.')
+  // A redirect makes Next.js rebuild the page, which would drop everything typed since. The form shows the message itself.
+  if (scripted) return null
+  flash(path, 'done', done)
 }
 
 export type FeedbackDraft = { outcome: string; note: string }
 
 export async function saveFeedback(_previous: Rejected<FeedbackDraft> | null, form: FormData) {
   const draft = { outcome: field(form, 'outcome'), note: multiline(form, 'note') }
-  return respond(form, draft, 'You’re signed out. Sign in again in another tab, then save here.', () => {
+  return respond(form, draft, 'You’re signed out. Sign in again in another tab, then save here.', 'Feedback saved.', () => {
     if (!['completed', 'no_show'].includes(draft.outcome)) throw new InputError('Choose a session outcome.')
     return { outcome: draft.outcome, note: text(form, 'note', 'feedback', 1200, 0) }
   })
@@ -219,7 +221,7 @@ export type ReportDraft = { reason: string }
 
 export async function reportBooking(_previous: Rejected<ReportDraft> | null, form: FormData) {
   const draft = { reason: multiline(form, 'reason') }
-  return respond(form, draft, 'You’re signed out. Sign in again in another tab, then submit here.', () => (
+  return respond(form, draft, 'You’re signed out. Sign in again in another tab, then submit here.', 'Report submitted.', () => (
     { reason: text(form, 'reason', 'report reason', 600, 4) }
   ))
 }

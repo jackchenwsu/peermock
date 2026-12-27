@@ -4,6 +4,7 @@ import { createElement } from 'react'
 import { Pool } from 'pg'
 import { reportBooking, saveFeedback } from '../app/actions'
 import { FeedbackForm } from '../app/feedback-form'
+import { PageNotice } from '../app/page-notice'
 import { ReportForm } from '../app/report-form'
 import { installDom } from './dom'
 
@@ -27,7 +28,7 @@ const actor = { id: '00000000-0000-4000-8000-000000000001', email: 'alex@example
 const booking = '00000000-0000-4000-8000-000000000004'
 const tooLong = 'feedback must be between 0 and 1200 characters.'
 
-function setup(t: TestContext, { signedIn = true, available = true, ended = true, suspended = false, scripted = true, existing = [] as readonly string[] } = {}) {
+function setup(t: TestContext, { signedIn = true, available = true, ended = true, suspended = false, scripted = true, existing = [] as readonly string[], answer = async () => {} } = {}) {
   const session = { access_token: 'test', refresh_token: 'test', expires_at: Date.now() / 1000 + 3600, user: actor }
   const cookie = { name: 'sb-127-auth-token', value: JSON.stringify(session) }
   t.mock.method(headers, 'cookies', async () => ({ getAll: () => signedIn ? [cookie] : [] }))
@@ -37,6 +38,7 @@ function setup(t: TestContext, { signedIn = true, available = true, ended = true
   t.mock.method(globalThis, 'fetch', async () => Response.json(actor))
   const saved: Record<string, unknown>[] = []
   const query = async (sql: string, values: unknown[] = []) => {
+    if (sql.includes('insert into')) await answer()
     if (sql.includes('insert into peermock.feedback')) saved.push({ outcome: values[2], note: values[3] })
     if (sql.includes('insert into peermock.reports')) {
       if (existing.length) return { rows: [] }
@@ -64,10 +66,7 @@ for (const [name, note] of [
 ]) {
   test(`accepts a 1,200-character note as a browser submits it: ${name}`, async (t) => {
     const saved = setup(t)
-    await assert.rejects(saveFeedback(null, draft(note)), (error: { digest?: string }) => {
-      assert.equal(error.digest?.split(';')[2], `/mock/${booking}?done=Submitted.`)
-      return true
-    })
+    assert.equal(await saveFeedback(null, draft(note)), null)
     const [{ note: stored }] = saved
     assert.equal(stored, note.replaceAll('\r\n', '\n'))
     assert.equal(String(stored).length, 1200)
@@ -97,10 +96,12 @@ for (const [name, options, note, outcome, error] of [
 test('keeps the typed note, outcome and count on screen with the error', async (t) => {
   const saved = setup(t)
   const addresses: string[] = []
-  Object.assign(window, { history: { replaceState: (_state: unknown, _title: string, url: string) => addresses.push(url) } })
+  t.mock.method(window.history, 'replaceState', (_state: unknown, _title: string, url: string) => { addresses.push(url) })
+  Object.assign(window, { location: { search: '?done=Feedback+saved.' } })
+  t.after(() => Object.assign(window, { location: { search: '' } }))
   const root = createRoot(container as never)
   t.after(() => flushSync(() => root.unmount()))
-  flushSync(() => root.render(createElement(FeedbackForm, { id: booking, outcome: 'completed', note: 'Saved.' })))
+  flushSync(() => root.render(createElement(FeedbackForm, { member: actor.id, id: booking, outcome: 'completed', note: 'Saved.' })))
   const [form] = container.all('form')
   const [note] = container.all('textarea')
   const [outcome] = container.all('select')
@@ -142,10 +143,7 @@ for (const [name, reason] of [
 ]) {
   test(`accepts a 600-character report reason as a browser submits it: ${name}`, async (t) => {
     const saved = setup(t)
-    await assert.rejects(reportBooking(null, report(reason)), (error: { digest?: string }) => {
-      assert.equal(error.digest?.split(';')[2], `/mock/${booking}?done=Submitted.`)
-      return true
-    })
+    assert.equal(await reportBooking(null, report(reason)), null)
     assert.deepEqual(saved, [{ reason: reason.replaceAll('\r\n', '\n') }])
     assert.equal(String(saved[0].reason).length, 600)
   })
@@ -176,11 +174,21 @@ for (const [name, options, text, error] of [
   ['the same text, without scripts', { scripted: false }, 'No link.\r\nTwice.', duplicate],
   ['new text', {}, 'New details.', earlier],
 ] as const) {
-  test(`a repeat report that is not saved keeps the reason and never says Submitted: ${name}`, async (t) => {
+  test(`a repeat report that is not saved keeps the reason and never says it was submitted: ${name}`, async (t) => {
     const saved = setup(t, { ...options, existing: ['No link.\nTwice.'] })
     const rejected = await reportBooking(null, report(text))
     assert.deepEqual(rejected, { error, draft: { reason: text.replaceAll('\r\n', '\n') } })
     assert.deepEqual(saved, [])
+  })
+}
+
+for (const [kind, message, run] of [
+  ['feedback', 'Feedback saved.', () => saveFeedback(null, draft('Clear plan.'))],
+  ['report', 'Report submitted.', () => reportBooking(null, report('No link.'))],
+] as const) {
+  test(`redirects a ${kind} form sent without scripts once it is saved`, async (t) => {
+    setup(t, { scripted: false })
+    await assert.rejects(run(), (redirect: { digest?: string }) => redirect.digest?.split(';')[2] === `/mock/${booking}?done=${encodeURIComponent(message)}`)
   })
 }
 
@@ -215,12 +223,11 @@ for (const [kind, name, options, error] of [
 
 test('keeps the typed reason in the open report section, and the error off the feedback form', async (t) => {
   const saved = setup(t)
-  Object.assign(window, { history: { replaceState() {} } })
   const root = createRoot(container as never)
   t.after(() => flushSync(() => root.unmount()))
   flushSync(() => root.render([
-    createElement(FeedbackForm, { key: 'feedback', id: booking, outcome: '', note: '' }),
-    createElement(ReportForm, { key: 'report', id: booking }),
+    createElement(FeedbackForm, { key: 'feedback', member: actor.id, id: booking, outcome: '', note: '' }),
+    createElement(ReportForm, { key: 'report', member: actor.id, id: booking }),
   ]))
   const [details] = container.all('details')
   const [feedback, form] = container.all('form')
@@ -245,3 +252,247 @@ test('keeps the typed reason in the open report section, and the error off the f
   assert.equal(resets, 0)
   assert.deepEqual(saved, [])
 })
+
+const newer = (button: string) => `Your earlier version was saved. Your newer changes are not saved yet. Press “${button}” again to save them.`
+const waitFor = (button: string) => `Your newer changes were not sent, because your earlier version is still being saved. When that finishes, press “${button}” again.`
+const lost = 'We couldn’t confirm that this was saved. What you wrote is still here. Check your connection and try again.'
+
+// Both forms as the session page shows them. The server saves only when the test lets it answer.
+function page(t: TestContext, { stored = { outcome: '', note: '' } } = {}) {
+  const waiting: { resolve: () => void; reject: (error: Error) => void }[] = []
+  const saved = setup(t, { answer: () => new Promise<void>((resolve, reject) => waiting.push({ resolve, reject })) })
+  let root = createRoot(container as never)
+  t.after(() => flushSync(() => root.unmount()))
+  // The page as the server rendered it with this feedback.
+  const show = (feedback = stored, member = actor.id) => flushSync(() => root.render([
+    createElement(PageNotice, { key: 'notice' }),
+    createElement(FeedbackForm, { key: 'feedback', member, id: booking, ...feedback }),
+    createElement(ReportForm, { key: 'report', member, id: booking }),
+  ]))
+  show()
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 30))
+  return {
+    saved, waiting, settle, show,
+    get feedback() { return container.all('form')[0] },
+    get reporting() { return container.all('form')[1] },
+    get note() { return container.all('textarea')[0] },
+    get reason() { return container.all('textarea')[1] },
+    get outcome() { return container.all('select')[0] },
+    get details() { return container.all('details')[0] },
+    messages: () => container.all('p').filter((item) => item.attributes.has('role')).map((item) => item.text),
+    type(field: ReturnType<typeof container.all>[number], value: string) {
+      field.value = value
+      flushSync(() => field.dispatch('input'))
+    },
+    async submit(form: ReturnType<typeof container.all>[number]) {
+      flushSync(() => form.dispatch('submit'))
+      await settle()
+    },
+    async answer(error?: Error) {
+      const next = waiting.shift()!
+      if (error) next.reject(error)
+      else next.resolve()
+      await settle()
+    },
+    leave() { flushSync(() => root.unmount()) },
+    // Back shows the page the browser kept, which can be older than what is stored now.
+    async back(feedback = stored, member = actor.id) {
+      root = createRoot(container as never)
+      show(feedback, member)
+      await settle()
+    },
+  }
+}
+
+for (const [name, edit, message] of [
+  ['the note', { note: 'Second', outcome: 'completed' }, newer('Save feedback')],
+  ['only the outcome', { note: 'First', outcome: 'no_show' }, newer('Save feedback')],
+  ['nothing in the end', { note: 'First', outcome: 'completed' }, 'Feedback saved.'],
+] as const) {
+  test(`feedback changed while it is being sent: ${name}`, async (t) => {
+    const on = page(t)
+    on.type(on.note, 'First')
+    on.type(on.outcome, 'completed')
+    await on.submit(on.feedback)
+    on.type(on.note, 'Something else')
+    on.type(on.note, edit.note)
+    on.type(on.outcome, edit.outcome)
+    await on.answer()
+    assert.deepEqual(on.messages(), [message])
+    assert.deepEqual([on.note.value, on.outcome.value], [edit.note, edit.outcome])
+    assert.deepEqual(on.saved, [{ note: 'First', outcome: 'completed' }])
+
+    await on.submit(on.feedback)
+    assert.deepEqual(on.messages(), [])
+    await on.answer()
+    assert.deepEqual(on.messages(), ['Feedback saved.'])
+    assert.deepEqual(on.saved[1], edit)
+  })
+}
+
+test('a report changed while it is being sent stays in the open section until it is saved', async (t) => {
+  const on = page(t)
+  on.type(on.reason, 'First reason')
+  await on.submit(on.reporting)
+  on.type(on.reason, 'Second reason')
+  on.details.removeAttribute('open')
+  await on.answer()
+  assert.deepEqual(on.messages(), [newer('Submit report')])
+  assert.deepEqual([on.reason.value, on.details.attributes.has('open')], ['Second reason', true])
+
+  // Nothing is unsaved while the form holds the saved version.
+  on.type(on.reason, 'First reason')
+  assert.deepEqual(on.messages(), [])
+  on.type(on.reason, 'Second reason')
+  assert.deepEqual(on.messages(), [newer('Submit report')])
+
+  await on.submit(on.reporting)
+  await on.answer()
+  assert.deepEqual(on.messages(), ['Report submitted.'])
+  assert.deepEqual([on.reason.value, on.details.attributes.has('open')], ['', false])
+  assert.deepEqual(on.saved, [{ reason: 'First reason' }, { reason: 'Second reason' }])
+})
+
+test('saving one session form keeps unsaved content in the other', async (t) => {
+  const on = page(t)
+  on.type(on.reason, 'Unsent reason')
+  on.type(on.note, 'First')
+  on.type(on.outcome, 'completed')
+  await on.submit(on.feedback)
+  await on.answer()
+  assert.deepEqual([on.messages(), on.reason.value], [['Feedback saved.'], 'Unsent reason'])
+
+  on.type(on.note, 'Unsaved note')
+  on.type(on.outcome, 'no_show')
+  await on.submit(on.reporting)
+  await on.answer()
+  assert.deepEqual([on.messages(), on.note.value, on.outcome.value], [['Report submitted.'], 'Unsaved note', 'no_show'])
+})
+
+test('a save that gets no answer keeps the newer content', async (t) => {
+  const on = page(t)
+  on.type(on.note, 'First')
+  on.type(on.outcome, 'completed')
+  await on.submit(on.feedback)
+  on.type(on.note, 'Second')
+  await on.answer(new Error('Connection lost'))
+  assert.deepEqual(on.messages(), [lost])
+  assert.deepEqual([on.note.value, on.saved], ['Second', []])
+})
+
+test('pressing save while sending never sends twice, and says when newer changes were not sent', async (t) => {
+  const on = page(t)
+  on.type(on.note, 'First')
+  on.type(on.outcome, 'completed')
+  await on.submit(on.feedback)
+  await on.submit(on.feedback)
+  assert.deepEqual(on.messages(), [])
+  on.type(on.note, 'Second')
+  await on.submit(on.feedback)
+  assert.deepEqual([on.messages(), on.note.value, on.waiting.length], [[waitFor('Save feedback')], 'Second', 1])
+  on.type(on.note, 'First')
+  assert.deepEqual(on.messages(), [])
+  on.type(on.note, 'Second')
+  assert.deepEqual(on.messages(), [waitFor('Save feedback')])
+  await on.answer()
+  assert.deepEqual([on.messages(), on.waiting.length], [[newer('Save feedback')], 0])
+  await on.submit(on.feedback)
+  await on.answer()
+  assert.deepEqual([on.messages(), on.saved.map((item) => item.note)], [['Feedback saved.'], ['First', 'Second']])
+})
+
+// Leaving the page removes the forms, and coming back creates new ones. The links, the history and a reload need a real browser.
+for (const [form, field, button, done] of [
+  ['feedback', 'note', 'Save feedback', 'Feedback saved.'], ['reporting', 'reason', 'Submit report', 'Report submitted.'],
+] as const) {
+  test(`an older version never replaces one saved after coming back: ${form}`, async (t) => {
+    const on = page(t)
+    if (form === 'feedback') on.type(on.outcome, 'completed')
+    on.type(on[field], 'Version A')
+    await on.submit(on[form])
+    on.type(on[field], 'Version B')
+    await on.submit(on[form])
+    on.leave()
+    await on.back()
+    if (form === 'feedback') on.type(on.outcome, 'completed')
+    on.type(on[field], 'Version C')
+    await on.submit(on[form])
+    while (on.waiting.length) await on.answer()
+    // A member who is told that C is not saved presses again.
+    if (on.messages().includes(newer(button))) {
+      assert.equal(on[field].value, 'Version C')
+      await on.submit(on[form])
+      while (on.waiting.length) await on.answer()
+    }
+    assert.deepEqual(on.saved.map((item) => item.note ?? item.reason), ['Version A', 'Version C'])
+    assert.deepEqual(on.messages(), [done])
+  })
+}
+
+const old = { outcome: 'completed', note: 'Old' }
+const edited = { outcome: 'no_show', note: 'Edited' }
+
+for (const [name, answerFirst] of [['before', false], ['after', true]] as const) {
+  test(`going back ${name} the answer ends with the stored feedback in the form`, async (t) => {
+    const on = page(t, { stored: old })
+    // React adds a field like this to the first page only, for a form posted without JavaScript.
+    const hidden = Object.assign(document.createElement('input'), { name: '$ACTION_KEY', value: 'k' })
+    on.feedback.appendChild(hidden as never)
+    on.type(on.note, edited.note)
+    on.type(on.outcome, edited.outcome)
+    await on.submit(on.feedback)
+    on.leave()
+    if (answerFirst) await on.answer()
+    await on.back()
+    if (!answerFirst) await on.answer()
+    on.show(edited)
+    assert.deepEqual([on.note.value, on.outcome.value], [edited.note, edited.outcome])
+    assert.ok(on.feedback.all('p').some((item) => item.text === '1,194 characters left'))
+    assert.deepEqual(on.messages(), answerFirst ? [] : ['Feedback saved.'])
+    assert.deepEqual(on.saved, [edited])
+  })
+
+  test(`something typed after going back ${name} the answer is kept`, async (t) => {
+    const on = page(t, { stored: old })
+    on.type(on.note, edited.note)
+    await on.submit(on.feedback)
+    on.leave()
+    if (answerFirst) await on.answer()
+    await on.back()
+    on.type(on.note, 'Newer')
+    if (!answerFirst) await on.answer()
+    on.show({ ...old, note: edited.note })
+    assert.equal(on.note.value, 'Newer')
+    assert.deepEqual(on.messages(), answerFirst ? [] : [newer('Save feedback')])
+  })
+}
+
+test('typing the old text again while sending is a change that a refresh keeps', async (t) => {
+  const on = page(t, { stored: old })
+  on.type(on.note, edited.note)
+  await on.submit(on.feedback)
+  on.type(on.note, old.note)
+  await on.answer()
+  on.show({ ...old, note: edited.note })
+  assert.deepEqual([on.note.value, on.messages()], [old.note, [newer('Save feedback')]])
+})
+
+for (const [name, answerFirst] of [['before', false], ['after', true]] as const) {
+  test(`a save that fails ${name} the member comes back returns with its text and error, to that member only`, async (t) => {
+    const on = page(t, { stored: old })
+    on.type(on.note, edited.note)
+    on.type(on.reason, 'Unsent reason')
+    await on.submit(on.feedback)
+    await on.submit(on.reporting)
+    on.leave()
+    const fail = async () => { while (on.waiting.length) await on.answer(new Error('Connection lost')) }
+    if (answerFirst) await fail()
+    await on.back(old, 'someone-else')
+    assert.deepEqual([on.note.value, on.reason.value, on.details.attributes.has('open'), on.messages()], ['Old', '', false, []])
+    on.leave()
+    await on.back()
+    if (!answerFirst) await fail()
+    assert.deepEqual([on.note.value, on.reason.value, on.details.attributes.has('open'), on.messages()], [edited.note, 'Unsent reason', true, [lost, lost]])
+    assert.deepEqual(on.saved, [])
+  })
+}
