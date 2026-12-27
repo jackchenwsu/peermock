@@ -1,7 +1,7 @@
-import Link from 'next/link'
 import { profileTaken } from '@/lib/page-messages'
-import { logout } from './actions'
 import { PrivateReport } from './private-report'
+import Link from 'next/link'
+import { logout } from './actions'
 
 export type Search = Promise<Record<string, string | string[] | undefined>>
 
