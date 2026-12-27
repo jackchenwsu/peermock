@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { ContactEmail, LastUpdated } from '../legal'
+import { Contact, LastUpdated } from '../legal'
 import { Frame } from '../ui'
 
 export const metadata: Metadata = {
@@ -61,7 +61,6 @@ export default function Terms() {
       <li>If your account is suspended and you have questions, contact a community admin.</li>
     </ul>
 
-    <h2>Contact</h2>
-    <p>For questions about these terms, write to <ContactEmail />.</p>
+    <Contact about="questions about these terms" />
   </article></Frame>
 }

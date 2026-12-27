@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { ContactEmail, LastUpdated } from '../legal'
+import { Contact, LastUpdated } from '../legal'
 import { Frame } from '../ui'
 
 export const metadata: Metadata = {
@@ -108,7 +108,7 @@ export default function Privacy() {
       <li><strong>Signing out.</strong> This signs you out in every browser, not only the one you are using. It removes the PeerMock cookies listed above from this browser, except pm_google, which runs out by itself. Another browser drops its sign-in cookies the next time it opens PeerMock. Your profile and sessions are kept.</li>
     </ul>
 
-    <h2>Contact</h2>
-    <p>For questions about privacy or your information, write to <ContactEmail />. To report a security or privacy problem privately, follow our <a href="https://github.com/jackchenwsu/peermock/security/policy">security policy</a> on GitHub.</p>
+    <Contact about="questions about privacy or your information, or to report a security or privacy problem" />
+    <p>The people who maintain PeerMock’s GitHub repository receive the report and can see your GitHub username. GitHub also receives what you write, and <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub’s privacy statement</a> explains how it handles personal data.</p>
   </article></Frame>
 }

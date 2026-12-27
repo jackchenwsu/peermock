@@ -9,11 +9,9 @@
     "stop:local": "supabase stop",
     "dev": "next dev",
     "build": "next build",
-    "postbuild": "tsx scripts/legal-notice.ts",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts",
-    "posttest": "tsx scripts/legal-notice.ts"
+    "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.8.0",

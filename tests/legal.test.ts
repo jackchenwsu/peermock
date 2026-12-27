@@ -6,7 +6,6 @@ import Login from '../app/login/page'
 import Home from '../app/page'
 import Privacy, { metadata as privacy } from '../app/privacy/page'
 import Terms, { metadata as terms } from '../app/terms/page'
-import { contactEmail, lastUpdated, legalNotice } from '../lib/legal'
 
 // The module object itself, so the mock reaches the pages.
 const headers = require('next/headers')
@@ -34,7 +33,7 @@ for (const [name, query] of Object.entries({
   })
 }
 
-test('both pages open while signed out, have their own title and link to each other', (t) => {
+test('both pages open while signed out with their own title, link to each other and to private reporting, and have no placeholder or email link', (t) => {
   // Neither page may look for a session.
   t.mock.method(headers, 'cookies', async () => assert.fail('Expected no cookie lookup'))
   const pages = [
@@ -44,24 +43,10 @@ test('both pages open while signed out, have their own title and link to each ot
   for (const { html, other } of pages) {
     assert.equal(html.match(/<h1>/g)?.length, 1)
     assert.ok(html.split('<footer')[0].includes(`href="${other}"`))
-    assert.ok(html.includes(lastUpdated))
-    assert.ok(html.includes(contactEmail))
+    assert.equal(count(html, 'https://github.com/jackchenwsu/peermock/security/advisories/new'), 1)
+    assert.match(html, /Last updated: [A-Z][a-z]+ \d{1,2}, \d{4}</)
+    assert.doesNotMatch(html, /mailto:|\[[^\]]*\]/)
   }
   assert.ok(privacy.title && terms.title)
   assert.notEqual(privacy.title, terms.title)
-})
-
-test('the notice names the file and each value that is still a placeholder', () => {
-  const email = 'someone@example.test'
-  const date = 'January 5, 2027'
-  const both = legalNotice({ contactEmail: '[contact email to be added]', lastUpdated: '[date to be added]' })
-  assert.match(both!, /lib\/legal\.ts/)
-  assert.match(both!, /contactEmail/)
-  assert.match(both!, /lastUpdated/)
-  const one = legalNotice({ contactEmail: email, lastUpdated: 'soon' })
-  assert.doesNotMatch(one!, /contactEmail/)
-  assert.match(one!, /lastUpdated/)
-  assert.match(legalNotice({ contactEmail: '', lastUpdated: date })!, /contactEmail/)
-  assert.match(legalNotice({ contactEmail: email, lastUpdated: 'February 30, 2027' })!, /lastUpdated/)
-  assert.equal(legalNotice({ contactEmail: email, lastUpdated: date }), undefined)
 })
