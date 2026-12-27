@@ -46,7 +46,7 @@ export default function Terms() {
       <li>You can cancel until the session’s start time.</li>
       <li>If you booked the session and cancel, the session closes. The host can publish a new one.</li>
       <li>If you host the session and remove it, any booking for it is canceled too.</li>
-      <li>When a booking is canceled, PeerMock emails both partners.</li>
+      <li>When a booking is canceled, PeerMock tries to email both partners.</li>
       <li>Admins can also remove a session before it starts.</li>
     </ul>
 
@@ -57,8 +57,8 @@ export default function Terms() {
     <ul>
       <li>If something goes wrong, open the session page and choose “Report an issue”. You can do this before or after the session, but not once the booking is canceled.</li>
       <li>Admins read the report. They can mark it as resolved or suspend the account of the person it is about.</li>
-      <li>When an account is suspended, its upcoming sessions and bookings are canceled, and PeerMock emails both partners about each canceled booking. The suspended member can’t publish, book or open session pages.</li>
-      <li>If your account is suspended and you have questions, contact a community admin.</li>
+      <li>When an account is suspended, its upcoming sessions and bookings are canceled, and PeerMock tries to email both partners about each canceled booking. The suspended member can’t publish, book or open session pages.</li>
+      <li>PeerMock gives suspended members no way to contact an admin. If your account is suspended and you have a question, you can only send it through GitHub, as described under Contact.</li>
     </ul>
 
     <Contact about="questions about these terms" />

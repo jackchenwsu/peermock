@@ -70,14 +70,14 @@ export default function Privacy() {
     <h3>Vercel</h3>
     <p>Vercel hosts the site. The pages you open and the forms you send pass through it. <a href="https://vercel.com/legal/privacy-notice">Vercel’s privacy notice</a> says it collects visitors’ IP address, a location based on that address, and system configuration information.</p>
     <h3>Resend</h3>
-    <p>Resend delivers our notices about profile reviews, confirmed bookings, cancellations and upcoming sessions. It receives your email address, a subject line, and a short text with a link to PeerMock. The notices don’t contain names, session times or meeting links. The people who manage PeerMock’s Resend account <a href="https://resend.com/docs/dashboard/emails/introduction">can view the emails it has sent</a>.</p>
+    <p>Resend delivers our sign-in code emails, and our notices about profile reviews, confirmed bookings, cancellations and upcoming sessions. For a sign-in code, it receives your email address and the email with the code. For a notice, it receives your email address, a subject line, and a short text with a link to PeerMock. The notices don’t contain names, session times or meeting links. The people who manage PeerMock’s Resend account <a href="https://resend.com/docs/dashboard/emails/introduction">can view the emails it has sent</a>, including the codes.</p>
     <h3>Google</h3>
     <p>Google sign-in is optional and may be turned off. When it is off, the sign-in page has no Google button. When it is on, you can still use an email code, and PeerMock sends you to Google only if you choose “Continue with Google”.</p>
     <p>If you do:</p>
     <ul>
       <li>Google shares <a href="https://support.google.com/accounts/answer/12921417">your name, email address and profile picture</a> with our sign-in service, Supabase. We use your email address to find or create your account. We don’t ask Google for anything beyond this basic information.</li>
       <li>Supabase keeps your Google account ID, name, email address and the web address of your picture in its sign-in records. It keeps them even if you have no invite code and never join.</li>
-      <li>Supabase also holds the access token Google issues while the sign-in is being completed.</li>
+      <li>Supabase also holds the access token Google issues while the sign-in is being completed. If the sign-in isn’t finished, Supabase may keep the token longer.</li>
       <li>PeerMock’s own tables and cookies don’t keep your Google name, picture, account ID or access token, and the site doesn’t show them to anyone.</li>
     </ul>
     <p>Removing PeerMock’s access in your Google Account doesn’t take back information that was already shared.</p>
@@ -94,7 +94,7 @@ export default function Privacy() {
       <li><strong>pm_google</strong> is set only if you choose Google sign-in. It holds a random value for finishing the sign-in, whether you are joining, and the session page you came from, if any. It lasts 10 minutes, or 1 hour if you came from a session page. We remove it when you return from Google.</li>
       <li><strong>pm_new_invite</strong> is for admins only. It shows a newly created invite code for 5 minutes. We remove it at sign-out.</li>
     </ul>
-    <p>If a sign-in fails or you give up partway, the cookies already set stay until those times run out, unless you clear them in your browser. This includes the sb-…-code-verifier cookies. Google’s own pages may <a href="https://policies.google.com/technologies/cookies">set Google’s cookies</a>.</p>
+    <p>If you come back to PeerMock after a failed or canceled Google sign-in, we remove pm_google. If you don’t come back, it stays until its time runs out. Other cookies already set stay until their times run out if a sign-in fails or you give up partway. This includes the sb-…-code-verifier cookies. You can also clear any of them in your browser. Google’s own pages may <a href="https://policies.google.com/technologies/cookies">set Google’s cookies</a>.</p>
 
     <h2>What is kept and what is deleted</h2>
     <p>PeerMock’s software doesn’t delete profiles, applications, sessions, bookings, feedback, reports or email records from the database. There is no button to delete your account. These actions change what is shown or stored:</p>
