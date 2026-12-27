@@ -91,6 +91,9 @@ const long = 'a'.repeat(601)
 const feedback = (form: FormData) => actions.saveFeedback(null, form)
 const report = (form: FormData) => actions.reportBooking(null, form)
 
+const contact = (about: string) => `For ${about}, <a href="https://github.com/jackchenwsu/peermock/security/advisories/new" target="_blank" rel="noreferrer">send a private report on GitHub</a>.`
+  + ' You need a GitHub account. The form is written for security problems, but you can ask a question there. Please don’t put personal information in public GitHub issues.'
+
 const permission = 'You don’t have permission to perform this action.'
 const missing = 'Record not found.'
 const conflict = 'You already have a session or booking at this time.'
@@ -108,7 +111,7 @@ for (const [name, run, path, cases] of [
     [{ ...profile, title: ' ' }, 'job title must be between 1 and 120 characters.'],
     [profile, 'This member account is suspended.', { member: { suspended: true } }],
     [profile, 'You already have an application under review.', { rows: { "member_id=$1 and status='pending'": [{}] } }],
-    [profile, 'That profile cannot be linked. Contact a community admin for help.', { rows: { 'union all': [{}] } }],
+    [profile, `That profile cannot be linked. ${contact('help')}`, { rows: { 'union all': [{}] } }],
     [profile, 'Profile saved.', {}, 'success'],
   ]],
   ['publishing a session', actions.publishSlot, '/community?tab=publish', [
@@ -186,6 +189,11 @@ test('an applicant whose saved invite is rejected can enter another', async (t) 
   assert.ok(html.includes('name="invite"'))
 })
 
+test('a suspended member can follow a link to ask questions', async (t) => {
+  setup(t, { member: { suspended: true } })
+  assert.ok((await page('/community')).includes(`<h1>Account suspended</h1><p>${contact('questions')}</p>`))
+})
+
 test('the pages show no message for any other value', async (t) => {
   const known = { error: encodeURIComponent(missing), done: 'Canceled.' }
   for (const [path, state] of [
@@ -198,7 +206,7 @@ test('the pages show no message for any other value', async (t) => {
     assert.deepEqual(notices(plain), [])
     for (const key of ['error', 'done'] as const) {
       for (const value of [
-        'Other text', '', '%20', '%E0%A4%A', '%00', '0', 'constructor', `${known[key]}%20Other`,
+        'Other text', 'That%20profile%20cannot%20be%20linked.%20Other', '', '%20', '%E0%A4%A', '%00', '0', 'constructor', `${known[key]}%20Other`,
         `${known[key]}&${key}=${known[key]}`, `${known[key]}&${key}=Other`, `Other&${key}=${known[key]}`,
         known[key === 'error' ? 'done' : 'error'],
       ]) {

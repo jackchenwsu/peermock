@@ -1,3 +1,5 @@
+import { profileTaken } from '@/lib/page-messages'
+import { PrivateReport } from './private-report'
 import Link from 'next/link'
 
 export type Search = Promise<Record<string, string | string[] | undefined>>
@@ -7,7 +9,7 @@ export function one(value: string | string[] | undefined) {
 }
 
 export function Notice({ error, done }: {error?: string; done?: string}) {
-  if (error) return <p className="notice error" role="alert">{error}</p>
+  if (error) return <p className="notice error" role="alert">{error}{error === profileTaken && <> <PrivateReport about="help" /></>}</p>
   if (done) return <p className="notice success" role="status">{done}</p>
   return null
 }

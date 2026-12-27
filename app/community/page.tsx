@@ -7,10 +7,11 @@ import { latestApplication, member, myBookings, openSlots, type Application, typ
 import { bookSlot, cancelSlot, submitProfile } from '../actions'
 import { CancelDialog } from '../cancel-dialog'
 import { LocalTime, PublishForm } from '../local-time'
+import { PrivateReport } from '../private-report'
 import { Frame, Notice, one, type Search } from '../ui'
 
 function Profile({ current, latest, email, needsInvite }: {current?: Member; latest?: Application; email?: string; needsInvite: boolean}) {
-  if (current?.suspended) return <section className="narrow"><h1>Account suspended</h1><p>Contact a community admin if you have questions.</p></section>
+  if (current?.suspended) return <section className="narrow"><h1>Account suspended</h1><p><PrivateReport about="questions" /></p></section>
   const pending = latest?.status === 'pending'
   return <section className="narrow">
     <h1>{current?.approved_at ? 'Member profile' : 'Professional profile review'}</h1>

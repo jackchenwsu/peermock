@@ -1,5 +1,8 @@
 import type { loginDone, loginErrors } from './login-messages'
 
+// The page adds a link for help after this message. The link is never part of the address.
+export const profileTaken = 'That profile cannot be linked.'
+
 // Every message the community, admin and session pages can show. The address selects one.
 // InputError, text() and flash() only accept messages listed here or in login-messages, so typecheck finds a missing one.
 const errors = [
@@ -27,7 +30,7 @@ const errors = [
   'This member account is suspended.',
   'That invite code is invalid or has been rotated. Enter the current code.',
   'You already have an application under review.',
-  'That profile cannot be linked. Contact a community admin for help.',
+  profileTaken,
   'This application has already been handled or the account is suspended.',
   'You already have a session or booking at this time.',
   'This session is no longer available.',
