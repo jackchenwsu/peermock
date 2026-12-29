@@ -1,5 +1,5 @@
 export function LastUpdated() {
-  return <p>Last updated: December 27, 2026</p>
+  return <p>Last updated: December 29, 2026</p>
 }
 
 export function Contact({ about }: {about: string}) {
