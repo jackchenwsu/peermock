@@ -74,6 +74,7 @@ test('follows a newly saved note and a form reset', async (t) => {
   form.dispatch('reset')
   field.value = 'Thanks!'
   await new Promise((resolve) => setTimeout(resolve, 5))
+  await settle()
   assert.equal(left(), '1,193 characters left')
 })
 
