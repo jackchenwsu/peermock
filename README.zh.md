@@ -48,7 +48,7 @@ npm run dev:local
 `GOOGLE_SIGN_IN_ENABLED` 设为 `true` 之前，网站只使用邮箱验证码。请按顺序操作。Google 客户端密钥只填写在 Supabase 控制台。
 
 1. 在 Supabase **Authentication → Sign In / Providers** 确认 **Confirm email** 已开启。Supabase 只按已验证的邮箱把 Google 账号关联到现有成员，此设置保证该判断可靠。
-2. 在 [Google Auth Platform](https://console.cloud.google.com/auth/overview) 填写品牌信息，受众选择 **External**，只添加 `openid`、`userinfo.email` 和 `userinfo.profile` 权限。创建 **Web application** 客户端，授权重定向 URI 填 `https://<project-ref>.supabase.co/auth/v1/callback`，然后发布应用。Google 要求已发布的应用提供首页和隐私政策页面。
+2. 在 [Google Auth Platform](https://console.cloud.google.com/auth/overview) 填写品牌信息，受众选择 **External**，只添加 `openid`、`userinfo.email` 和 `userinfo.profile` 权限。创建 **Web application** 客户端，授权重定向 URI 填 `https://<project-ref>.supabase.co/auth/v1/callback`，然后发布应用。Google 要求已发布的应用提供首页和隐私政策页面。填写 `https://peermock.com/privacy` 和 `https://peermock.com/terms`。
 3. 在 Supabase 的 **Google** provider 填写客户端 ID 和密钥，保持 **Skip nonce check** 和 **Allow users without an email** 关闭。在 **Authentication → URL Configuration** 将 Site URL 设为 `https://peermock.com`，并添加重定向 URL `https://peermock.com/auth/callback` 和 `https://peermock.com/auth/callback?mode=join`。
 4. 在 Vercel 为 Production 设置 `GOOGLE_SIGN_IN_ENABLED=true`，然后重新部署。
 
