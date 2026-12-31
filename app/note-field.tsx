@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 
 const limit = 1200
 
@@ -10,10 +10,19 @@ export function NoteField({ name, children: saved }: {name: string; children: st
   const guidance = useId()
   const counter = useId()
   const field = useRef<HTMLTextAreaElement>(null)
+  // Text can be in the field before React starts, typed early or put back by the browser. React then resets it to the saved text.
+  const [early] = useState(() => ({
+    text: typeof document === 'undefined' ? undefined : (document.getElementById(id) as HTMLTextAreaElement | null)?.value,
+  }))
   // Empty until the browser can keep it current, so a page without JavaScript never shows a stale count.
   const [left, setLeft] = useState<number>()
   // The field's own value has line breaks as one character and counts in the units maxLength does.
   const count = () => { if (field.current) setLeft(Math.max(0, limit - field.current.value.length)) }
+
+  useLayoutEffect(() => {
+    if (early.text !== undefined) field.current!.value = early.text
+    early.text = undefined
+  }, [early])
 
   useEffect(() => {
     count()

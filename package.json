@@ -6,6 +6,7 @@
     "setup:local": "node scripts/setup-local.mjs",
     "dev:local": "node scripts/dev-local.mjs",
     "smoke:local": "node scripts/smoke-join.mjs",
+    "smoke:feedback": "node scripts/smoke-feedback.mjs",
     "stop:local": "supabase stop",
     "dev": "next dev",
     "build": "next build",

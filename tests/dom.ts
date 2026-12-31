@@ -129,6 +129,8 @@ const document = Object.assign(new Node(9, '#document'), {
   oninput: null,
   createElement: (tag: string) => elements[tag] ? new elements[tag]() : new Element(tag.toUpperCase()),
   createTextNode: (text: string) => new Node(3, '#text', text),
+  // No page is there before React renders.
+  getElementById: () => null,
 })
 
 // React reads a submitted form through FormData, which Node only creates empty.
