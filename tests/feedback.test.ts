@@ -6,6 +6,7 @@ import { reportBooking, saveFeedback } from '../app/actions'
 import { FeedbackForm } from '../app/feedback-form'
 import { PageNotice } from '../app/page-notice'
 import { ReportForm } from '../app/report-form'
+import { ownField } from '../lib/domain'
 import { installDom } from './dom'
 
 // React checks for a DOM when it loads, so install one first.
@@ -25,6 +26,7 @@ Object.assign(process.env, {
 Reflect.deleteProperty(globalThis, 'BroadcastChannel')
 
 const actor = { id: '00000000-0000-4000-8000-000000000001', email: 'alex@example.test' }
+const partner = '00000000-0000-4000-8000-000000000002'
 const booking = '00000000-0000-4000-8000-000000000004'
 const tooLong = 'feedback must be between 0 and 1200 characters.'
 
@@ -146,6 +148,30 @@ for (const [name, reason] of [
     assert.equal(await reportBooking(null, report(reason)), null)
     assert.deepEqual(saved, [{ reason: reason.replaceAll('\r\n', '\n') }])
     assert.equal(String(saved[0].reason).length, 600)
+  })
+}
+
+for (const scripted of [true, false]) {
+  test(`a session form is saved for the member it was shown to, and for nobody else: ${scripted ? 'with' : 'without'} scripts`, async (t) => {
+    const saved = setup(t, { scripted })
+    for (const [run, fields, again] of [
+      [saveFeedback, { outcome: 'no_show', note: 'Clear plan.' }, 'save'],
+      [reportBooking, { reason: 'No link.' }, 'submit'],
+    ] as const) {
+      const form = (member: string) => {
+        const data = new FormData()
+        data.set('id', booking)
+        for (const [name, value] of Object.entries(fields)) data.set(ownField(name, member), value)
+        return data
+      }
+      // Without scripts, nothing comes back to show in the form.
+      const other = await run(null, form(partner))
+      assert.equal(other?.error, scripted ? `You’re signed out. Sign in again in another tab, then ${again} here.` : undefined)
+      assert.deepEqual(saved, [])
+      // Without scripts, saving ends in a redirect.
+      await run(null, form(actor.id)).catch((redirect) => { assert.ok(redirect.digest) })
+      assert.deepEqual(saved.splice(0), [fields])
+    }
   })
 }
 

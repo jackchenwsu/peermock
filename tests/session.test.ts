@@ -102,6 +102,21 @@ for (const on of [true, false]) {
   })
 }
 
+test('session cookies are readable only by the server', async (t) => {
+  const { jar } = setup(t)
+  const { set, ...others } = await headers.cookies()
+  const written: [string, boolean][] = []
+  t.mock.method(headers, 'cookies', async () => ({ ...others, set(name: string, value: string, options?: { httpOnly?: boolean }) {
+    if (name.startsWith('sb-')) written.push([name, options?.httpOnly === true])
+    set(name, value, options)
+  } }))
+  await enterCode(jar)
+  const response = await proxy(new NextRequest('http://127.0.0.1:3000/community', { headers: { cookie: `${key}=base64-${encode(expired)}` } }))
+  for (const { name, httpOnly } of response.cookies.getAll()) written.push([name, httpOnly === true])
+  assert.ok(written.length >= 2)
+  assert.deepEqual(written.filter(([, serverOnly]) => !serverOnly), [])
+})
+
 test('a sign-in that cannot be trimmed yet stays signed in and finishes on a later request', async (t) => {
   for (const signIn of [enterCode, async (jar: Map<string, string>) => {
     jar.set('pm_google', '{"mode":"login","items":{"google-code-verifier":"\\"verifier\\""}}')

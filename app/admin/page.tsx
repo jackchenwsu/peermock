@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { cookies } from 'next/headers'
 import { requireUser } from '@/lib/auth'
-import { pageNumber } from '@/lib/domain'
+import { ownField, pageNumber } from '@/lib/domain'
 import { pageNotice } from '@/lib/page-messages'
 import { adminData, member } from '@/lib/store'
 import { cancelSlot, moderate, reviewApplication, rotateInvite } from '../actions'
@@ -52,7 +52,7 @@ export default async function Admin({ searchParams }: {searchParams: Search}) {
         <a href={item.linkedin} target="_blank" rel="noreferrer">Review LinkedIn work history ↗</a>
         <form className="stack" action={reviewApplication}>
           <input type="hidden" name="id" value={item.id} />
-          <label>Notes (required when requesting changes)<textarea name="reason" maxLength={600} /></label>
+          <label>Notes (required when requesting changes)<textarea name={ownField('reason', actor.id)} maxLength={600} /></label>
           <div className="actions"><button name="decision" value="approve">Approve</button><button className="secondary" name="decision" value="changes">Request changes</button></div>
         </form>
       </article>)}</div>
