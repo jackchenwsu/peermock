@@ -25,6 +25,26 @@ async function perform<T>(path: string, run: () => Promise<T>) {
   }
 }
 
+// Gives the fields named with ownField their plain names, and returns the member they belong to.
+// A page opened before those names were introduced has only plain ones.
+function takeOwnFields(form: FormData) {
+  let owner: string | undefined
+  for (const [name, value] of [...form]) {
+    const [plain, member] = name.split('.')
+    if (!member) continue
+    form.append(plain, value)
+    owner = member
+  }
+  return owner
+}
+
+// The signed-in member, if the form is theirs. Otherwise nothing is saved and they get their own page.
+async function requireOwner(form: FormData, path: string) {
+  const actor = await requireUser()
+  if ((takeOwnFields(form) ?? actor.id) !== actor.id) redirect(path)
+  return actor
+}
+
 const options = { httpOnly: true, sameSite: 'lax' as const, secure: process.env.NODE_ENV === 'production', path: '/' }
 
 function signIn(form: FormData) {
@@ -107,7 +127,7 @@ export async function continueWithGoogle(form: FormData) {
 }
 
 export async function submitProfile(form: FormData) {
-  const actor = await requireUser()
+  const actor = await requireOwner(form, '/community?tab=profile')
   await perform('/community?tab=profile', async () => {
     const jar = await cookies()
     const code = String(form.get('invite') ?? '').trim()
@@ -125,7 +145,7 @@ export async function submitProfile(form: FormData) {
 }
 
 export async function publishSlot(form: FormData) {
-  const actor = await requireUser()
+  const actor = await requireOwner(form, '/community?tab=publish')
   await perform('/community?tab=publish', async () => {
     const kind = form.get('kind') as Kind
     const instant = String(form.get('startsAt') ?? '')
@@ -173,13 +193,16 @@ function multiline(form: FormData, name: string) {
 // Without scripts, redirect with only the error for a signed-out member or once the store rejects.
 // A duplicate report still returns its draft, so the member can add to it. So does feedback that would replace a newer version.
 async function respond<Draft>(
-  form: FormData, draft: Draft, signedOut: Messages['error'], done: Messages['done'], response: () => Parameters<typeof store.respond>[2],
+  form: FormData, owner: string | undefined, draft: Draft, signedOut: Messages['error'], done: Messages['done'], response: () => Parameters<typeof store.respond>[2],
 ): Promise<Rejected<Draft> | null> {
   // Next.js adds this header when its scripts send the form.
   const scripted = (await headers()).has('next-action')
   const actor = scripted ? await user() : await requireUser()
+  const mine = !owner || owner === actor?.id
+  // Without scripts, the page comes back as the signed-in member's own.
+  if (!mine && !scripted) return null
   try {
-    if (!actor) throw new InputError(signedOut)
+    if (!actor || !mine) throw new InputError(signedOut)
     const booking = id(form)
     const values = response()
     const save = () => store.respond(actor.id, booking, values)
@@ -208,8 +231,9 @@ async function respond<Draft>(
 export type FeedbackDraft = store.Feedback
 
 export async function saveFeedback(_previous: Rejected<FeedbackDraft> | null, form: FormData) {
+  const owner = takeOwnFields(form)
   const draft = { outcome: field(form, 'outcome'), note: multiline(form, 'note'), version: field(form, 'version') }
-  return respond(form, draft, 'You’re signed out. Sign in again in another tab, then save here.', 'Feedback saved.', () => {
+  return respond(form, owner, draft, 'You’re signed out. Sign in again in another tab, then save here.', 'Feedback saved.', () => {
     if (!['completed', 'no_show'].includes(draft.outcome)) throw new InputError('Choose a session outcome.')
     return { outcome: draft.outcome, note: text(form, 'note', 'feedback', 1200, 0), version: draft.version }
   })
@@ -218,14 +242,15 @@ export async function saveFeedback(_previous: Rejected<FeedbackDraft> | null, fo
 export type ReportDraft = { reason: string }
 
 export async function reportBooking(_previous: Rejected<ReportDraft> | null, form: FormData) {
+  const owner = takeOwnFields(form)
   const draft = { reason: multiline(form, 'reason') }
-  return respond(form, draft, 'You’re signed out. Sign in again in another tab, then submit here.', 'Report submitted.', () => (
+  return respond(form, owner, draft, 'You’re signed out. Sign in again in another tab, then submit here.', 'Report submitted.', () => (
     { reason: text(form, 'reason', 'report reason', 600, 4) }
   ))
 }
 
 export async function reviewApplication(form: FormData) {
-  const actor = await requireUser()
+  const actor = await requireOwner(form, '/admin')
   await perform('/admin', async () => {
     const approve = form.get('decision') === 'approve'
     const reason = text(form, 'reason', 'notes', 600, approve ? 0 : 4)

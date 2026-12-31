@@ -29,7 +29,7 @@ async function mount(t: TestContext, saved: string) {
   const root = createRoot(container as never)
   t.after(() => flushSync(() => root.unmount()))
   async function render(saved: string) {
-    flushSync(() => root.render(createElement('form', null, createElement(NoteField, null, saved))))
+    flushSync(() => root.render(createElement('form', null, createElement(NoteField, { name: 'note', children: saved }))))
     await settle()
   }
   await render(saved)
@@ -96,7 +96,7 @@ test('the page describes the note with the guidance and counter, not the report,
   const guidance = 'Optional: name one thing that went well, give a specific example, and suggest one next step.'
   const [, label, lineId, line, attributes, described, value, countId] = /<label for="([^"]+)">Private feedback for your partner \(optional\)<\/label><p id="([^"]+)" class="hint guidance">([^<]*)<\/p><textarea ([^>]*) aria-describedby="([^"]+)">(.*?)<\/textarea><p id="([^"]+)" class="hint count"><\/p>/.exec(feedback)!
   assert.equal(line, guidance)
-  assert.equal(attributes, `id="${label}" name="note" maxLength="1200"`)
+  assert.equal(attributes, `id="${label}" name="note.${actor.id}" maxLength="1200"`)
   assert.equal(value, 'Clear plan.')
   // The counter is empty until the browser can keep it current.
   assert.equal(described, `${lineId} ${countId}`)
@@ -104,7 +104,7 @@ test('the page describes the note with the guidance and counter, not the report,
   assert.ok(!report.includes(guidance) && !report.includes('aria-describedby'))
   assert.ok(!/aria-live|role=/.test(feedback))
   const names = (form: string) => [...form.matchAll(/ name="([^"]+)"/g)].map((match) => match[1])
-  assert.deepEqual(names(feedback), ['id', 'version', 'outcome', 'note'])
-  assert.deepEqual(names(report), ['id', 'reason'])
-  assert.ok(report.includes('<textarea name="reason" minLength="4" maxLength="600" required=""></textarea>'))
+  assert.deepEqual(names(feedback), ['id', `version.${actor.id}`, `outcome.${actor.id}`, `note.${actor.id}`])
+  assert.deepEqual(names(report), ['id', `reason.${actor.id}`])
+  assert.ok(report.includes(`<textarea name="reason.${actor.id}" minLength="4" maxLength="600" required=""></textarea>`))
 })

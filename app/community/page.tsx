@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { cookies } from 'next/headers'
 import { requireUser } from '@/lib/auth'
-import { inviteFor, kinds } from '@/lib/domain'
+import { inviteFor, kinds, ownField } from '@/lib/domain'
 import { pageNotice } from '@/lib/page-messages'
 import { latestApplication, member, myBookings, openSlots, type Application, type Booking, type Member } from '@/lib/store'
 import { bookSlot, cancelSlot, submitProfile } from '../actions'
@@ -10,7 +10,7 @@ import { LocalTime, PublishForm } from '../local-time'
 import { PrivateReport } from '../private-report'
 import { Frame, Notice, one, type Search } from '../ui'
 
-function Profile({ current, latest, email, needsInvite }: {current?: Member; latest?: Application; email?: string; needsInvite: boolean}) {
+function Profile({ id, current, latest, email, needsInvite }: {id: string; current?: Member; latest?: Application; email?: string; needsInvite: boolean}) {
   if (current?.suspended) return <section className="narrow"><h1>Account suspended</h1><p><PrivateReport about="questions" /></p></section>
   const pending = latest?.status === 'pending'
   return <section className="narrow">
@@ -23,18 +23,18 @@ function Profile({ current, latest, email, needsInvite }: {current?: Member; lat
       <dt>Community name</dt><dd>{current?.nickname}</dd><dt>Company and title</dt><dd>{latest.company} · {latest.title}</dd>
       <dt>LinkedIn profile</dt><dd><a href={latest.linkedin} target="_blank" rel="noreferrer">{latest.linkedin}</a></dd>
     </dl> : <form action={submitProfile} className="panel stack">
-      {needsInvite && <label>Community invite code<input name="invite" maxLength={100} required /></label>}
-      <label>Community name<input name="nickname" minLength={2} maxLength={30} defaultValue={current?.nickname} required /></label>
+      {needsInvite && <label>Community invite code<input name={ownField('invite', id)} maxLength={100} required /></label>}
+      <label>Community name<input name={ownField('nickname', id)} minLength={2} maxLength={30} defaultValue={current?.nickname} required /></label>
       <label>LinkedIn profile<span className="hint">Only you and the reviewing admins can see your profile link.</span>
-        <input name="linkedin" inputMode="url" placeholder="https://www.linkedin.com/in/your-name" maxLength={500} defaultValue={latest?.linkedin ?? current?.linkedin ?? ''} required />
+        <input name={ownField('linkedin', id)} inputMode="url" placeholder="https://www.linkedin.com/in/your-name" maxLength={500} defaultValue={latest?.linkedin ?? current?.linkedin ?? ''} required />
       </label>
       <p className="hint">Enter your current or most recent role as shown on LinkedIn. After approval, confirmed partners can see your company and title.</p>
-      <label>Company<input name="company" maxLength={120} defaultValue={latest?.company ?? current?.company ?? ''} required /></label>
-      <label>Job title<input name="title" maxLength={120} defaultValue={latest?.title ?? current?.title ?? ''} required /></label>
+      <label>Company<input name={ownField('company', id)} maxLength={120} defaultValue={latest?.company ?? current?.company ?? ''} required /></label>
+      <label>Job title<input name={ownField('title', id)} maxLength={120} defaultValue={latest?.title ?? current?.title ?? ''} required /></label>
       <fieldset aria-describedby="interests-hint">
         <legend>Practice interests (optional)</legend>
         <p id="interests-hint" className="hint">Selected types filter your initial session list. All shows every type.</p>
-        <div className="options">{kinds.map((kind) => <label key={kind}><input type="checkbox" name="preferences" value={kind} defaultChecked={current?.preferences.includes(kind)} />{kind}</label>)}</div>
+        <div className="options">{kinds.map((kind) => <label key={kind}><input type="checkbox" name={ownField('preferences', id)} value={kind} defaultChecked={current?.preferences.includes(kind)} />{kind}</label>)}</div>
       </fieldset>
       <button>{current?.approved_at ? 'Save profile' : 'Submit for review'}</button>
     </form>}
@@ -53,13 +53,13 @@ export default async function Community({ searchParams }: {searchParams: Search}
 
   if (tab === 'profile') {
     const [latest, jar] = await Promise.all([latestApplication(actor.id), cookies()])
-    content = <Profile current={current} latest={latest} email={actor.email}
+    content = <Profile id={actor.id} current={current} latest={latest} email={actor.email}
       needsInvite={!current && (!inviteFor(jar.get('pm_invite')?.value, actor.email) || Boolean(notice.error))} />
   } else if (tab === 'publish') {
     content = <section className="narrow">
       <h1>Publish a session</h1>
       <p className="hint">Each session is 60 minutes. Take turns interviewing and leave time for feedback.</p>
-      <PublishForm />
+      <PublishForm member={actor.id} />
     </section>
   } else if (tab === 'mine') {
     // One reading of the clock, so every card is selected, grouped and rendered against the same moment.

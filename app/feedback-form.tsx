@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { ownField } from '@/lib/domain'
 import { saveFeedback, type FeedbackDraft } from './actions'
 import { useDraftForm } from './draft-form'
 import { NoteField } from './note-field'
@@ -15,11 +16,11 @@ export function FeedbackForm({ member, id, outcome, note, version }: {member: st
   return <form className="stack" {...form}>
     <input type="hidden" name="id" value={id} />
     {/* Not type="hidden". React would set that back to its first value whenever the form renders again. */}
-    <input name="version" defaultValue={shown.version} hidden suppressHydrationWarning />
-    <label>Session outcome<select name="outcome" defaultValue={shown.outcome} required suppressHydrationWarning>
+    <input name={ownField('version', member)} defaultValue={shown.version} hidden suppressHydrationWarning />
+    <label>Session outcome<select name={ownField('outcome', member)} defaultValue={shown.outcome} required suppressHydrationWarning>
       <option value="" disabled>Select an outcome</option><option value="completed">Completed</option><option value="no_show">Partner didn’t show</option>
     </select></label>
-    <NoteField>{shown.note}</NoteField>
+    <NoteField name={ownField('note', member)}>{shown.note}</NoteField>
     {message}
     {newer && <div className="notice">
       <strong>Your saved feedback · {newer.outcome === 'completed' ? 'Completed' : 'Partner didn’t show'}</strong>

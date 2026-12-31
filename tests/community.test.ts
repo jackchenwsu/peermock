@@ -102,7 +102,7 @@ test('a new applicant enters the invite code unless they already did for this ad
     [{ approved: false, status: 'changes' }, false],
   ] as [Options, boolean][]) {
     const html = await page(t, options)
-    assert.equal(html.includes('name="invite"'), asked)
+    assert.equal(html.includes('name="invite.'), asked)
     assert.equal(html.includes(`signed in as <strong>${actor.email}</strong>`), options.joined === false)
   }
 })

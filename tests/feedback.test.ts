@@ -6,6 +6,7 @@ import { reportBooking, saveFeedback } from '../app/actions'
 import { FeedbackForm } from '../app/feedback-form'
 import { PageNotice } from '../app/page-notice'
 import { ReportForm } from '../app/report-form'
+import { ownField } from '../lib/domain'
 import type { Feedback } from '../lib/store'
 import { newerFeedback } from '../lib/page-messages'
 import { installDom } from './dom'
@@ -27,6 +28,7 @@ Object.assign(process.env, {
 Reflect.deleteProperty(globalThis, 'BroadcastChannel')
 
 const actor = { id: '00000000-0000-4000-8000-000000000001', email: 'alex@example.test' }
+const partner = '00000000-0000-4000-8000-000000000002'
 const booking = '00000000-0000-4000-8000-000000000004'
 const tooLong = 'feedback must be between 0 and 1200 characters.'
 
@@ -157,6 +159,30 @@ for (const [name, reason] of [
   })
 }
 
+for (const scripted of [true, false]) {
+  test(`a session form is saved for the member it was shown to, and for nobody else: ${scripted ? 'with' : 'without'} scripts`, async (t) => {
+    const saved = setup(t, { scripted })
+    for (const [run, fields, again] of [
+      [saveFeedback, { outcome: 'no_show', note: 'Clear plan.' }, 'save'],
+      [reportBooking, { reason: 'No link.' }, 'submit'],
+    ] as const) {
+      const form = (member: string) => {
+        const data = new FormData()
+        data.set('id', booking)
+        for (const [name, value] of Object.entries(fields)) data.set(ownField(name, member), value)
+        return data
+      }
+      // Without scripts, nothing comes back to show in the form.
+      const other = await run(null, form(partner))
+      assert.equal(other?.error, scripted ? `You’re signed out. Sign in again in another tab, then ${again} here.` : undefined)
+      assert.deepEqual(saved, [])
+      // Without scripts, saving ends in a redirect.
+      await run(null, form(actor.id)).catch((redirect) => { assert.ok(redirect.digest) })
+      assert.deepEqual(saved.splice(0), [fields])
+    }
+  })
+}
+
 for (const [name, options, reason, error] of [
   ['over the limit', {}, `${fullReason}d`, reasonLength],
   // The line break counts once here too, so this is three characters.
@@ -272,8 +298,8 @@ function page(t: TestContext, { stored = { outcome: '', note: '' } } = {}) {
   const first = stored.outcome ? 'v0' : ''
   const server: { stored?: Feedback } = { stored: stored.outcome ? { ...stored, version: first } : undefined }
   let lose = false
-  // Feedback that was sent without an answer stays in the browser tab for its member, so each test has its own.
-  const self = `member ${++pages}`
+  // Feedback that was sent without an answer stays in the browser tab, so each test has its own session.
+  const id = booking.replace(/...$/, String(100 + ++pages))
   const saved = setup(t, {
     answer: () => new Promise<void>((resolve, reject) => waiting.push({ resolve, reject })),
     commit: async () => { if (lose) { lose = false; throw new Error('Connection lost') } },
@@ -291,10 +317,10 @@ function page(t: TestContext, { stored = { outcome: '', note: '' } } = {}) {
     Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT')
   })
   // The page as the server rendered it with this feedback.
-  const show = (feedback = stored, member = self) => act(() => root.render([
+  const show = (feedback = stored, member = actor.id) => act(() => root.render([
     createElement(PageNotice, { key: 'notice' }),
-    createElement(FeedbackForm, { key: 'feedback', member, id: booking, ...versioned(feedback) }),
-    createElement(ReportForm, { key: 'report', member, id: booking }),
+    createElement(FeedbackForm, { key: 'feedback', member, id, ...versioned(feedback) }),
+    createElement(ReportForm, { key: 'report', member, id }),
   ]))
   show()
   // The save takes a few turns of the event loop. Then act finishes everything React has left to do, however long that takes.
@@ -327,7 +353,7 @@ function page(t: TestContext, { stored = { outcome: '', note: '' } } = {}) {
     notice: () => container.all('div').filter((item) => item.attributes.get('class') === 'notice').map((item) => item.text),
     leave() { act(() => root.unmount()) },
     // Back shows the page the browser kept, which can be older than what is stored now.
-    async back(feedback = stored, member = self) {
+    async back(feedback = stored, member = actor.id) {
       root = createRoot(container as never)
       await settle(() => show(feedback, member))
     },

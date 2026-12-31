@@ -11,6 +11,8 @@ const container = installDom()
 const { flushSync } = require('react-dom') as typeof import('react-dom')
 const { createRoot } = require('react-dom/client') as typeof import('react-dom/client')
 
+const member = '00000000-0000-4000-8000-000000000001'
+
 function mount(t: TestContext, zone: string) {
   const previous = process.env.TZ
   process.env.TZ = zone
@@ -20,8 +22,8 @@ function mount(t: TestContext, zone: string) {
     if (previous === undefined) delete process.env.TZ
     else process.env.TZ = previous
   })
-  flushSync(() => root.render(createElement(PublishForm)))
-  const input = container.all('input').find(({ name }) => name === 'localStartsAt')!
+  flushSync(() => root.render(createElement(PublishForm, { member })))
+  const input = container.all('input').find(({ name }) => name === `localStartsAt.${member}`)!
   const preview = () => container.all('p').map(({ text }) => text).join('')
   return {
     preview,
@@ -59,7 +61,7 @@ for (const [zone, cases] of Object.entries({
 }
 
 test('shows no preview before a start is chosen, or once it is empty, invalid or skipped', (t) => {
-  assert.ok(!renderToStaticMarkup(createElement(PublishForm)).includes('Ends'))
+  assert.ok(!renderToStaticMarkup(createElement(PublishForm, { member })).includes('Ends'))
   const { preview, choose } = mount(t, 'America/Los_Angeles')
   assert.equal(preview(), '')
   for (const value of ['', 'not a date', '2026-02-30T14:30', '2026-03-08T02:30']) {

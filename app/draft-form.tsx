@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useRef, useState, type FormEvent } from 'react'
 import type { Rejected } from './actions'
+import { ownField } from '@/lib/domain'
 import type { Messages } from '@/lib/page-messages'
 import { showDone } from './page-notice'
 
@@ -10,7 +11,9 @@ const unconfirmed = 'We couldn’t confirm that this was saved. What you wrote i
 // Every field, so a changed outcome counts as much as changed text.
 type Content = Record<string, string>
 // React adds hidden fields of its own to a page the server rendered, so that it works without JavaScript.
-const read = (form: HTMLFormElement) => Object.fromEntries([...new FormData(form)].filter(([name]) => !name.startsWith('$ACTION'))) as Content
+// The fields are named with ownField. The content has their plain names.
+const read = (form: HTMLFormElement) => Object.fromEntries([...new FormData(form)]
+  .filter(([name]) => !name.startsWith('$ACTION')).map(([name, value]) => [name.split('.')[0], value])) as Content
 // A select with nothing chosen is missing from the form's data. The server removes spaces around text.
 // The version says which stored feedback the member started from. It is not something they wrote.
 const same = (one: Content, other: Content) => Object.keys({ ...one, ...other })
@@ -79,8 +82,9 @@ export function useDraftForm<Draft extends Content>({ action, member, id, button
     const form = element.current!
     shown.current = { id, ...next }
     for (const [name, value] of Object.entries(next)) {
-      const field = form.elements.namedItem(name) as HTMLInputElement
-      if (field.value.trim() === value) continue
+      const field = form.elements.namedItem(ownField(name, member)) as HTMLInputElement | null
+      // The hidden id isn't an own field, and always matches.
+      if (!field || field.value.trim() === value) continue
       field.value = value
       field.dispatchEvent(new Event('input', { bubbles: true }))
     }
@@ -88,7 +92,7 @@ export function useDraftForm<Draft extends Content>({ action, member, id, button
   }
 
   function setVersion(version: string) {
-    (element.current!.elements.namedItem('version') as HTMLInputElement).value = version
+    (element.current!.elements.namedItem(ownField('version', member)) as HTMLInputElement).value = version
   }
 
   async function follow(send: Send) {
@@ -144,7 +148,7 @@ export function useDraftForm<Draft extends Content>({ action, member, id, button
     sends.delete(key)
     setChanged(!untouched)
     setAnswer(untouched ? null : { saved: send.content })
-  }, [latest])
+  }, [latest, member])
 
   // The stored version can be an earlier save from this form whose answer was lost. Then there is nothing to ask the member.
   async function save(form: FormData, before?: Send) {
@@ -152,7 +156,7 @@ export function useDraftForm<Draft extends Content>({ action, member, id, button
     const newer = result?.stored
     while (newer && before && !same({ id, ...newer }, before.content)) before = before.state === 'unsure' ? before.before : undefined
     if (!newer || !before) return result
-    form.set('version', newer.version)
+    form.set(ownField('version', member), newer.version)
     return action(null, form)
   }
 

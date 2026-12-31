@@ -8,7 +8,7 @@ import * as actions from '../app/actions'
 import Admin from '../app/admin/page'
 import Community from '../app/community/page'
 import MockPage from '../app/mock/[id]/page'
-import { InputError, text } from '../lib/domain'
+import { InputError, ownField, text } from '../lib/domain'
 
 // The module objects themselves, so the mocks reach the actions and pages.
 const headers = require('next/headers')
@@ -181,12 +181,44 @@ for (const [name, run, path, cases] of [
   })
 }
 
+test('every field a member can edit is named for that member', async (t) => {
+  for (const [path, state, expected] of [
+    [`/mock/${booking}`, {}, ['version', 'outcome', 'note', 'reason']],
+    ['/community?tab=publish', {}, ['kind', 'localStartsAt', 'topic', 'meeting']],
+    ['/community', { member: null }, ['invite', 'nickname', 'linkedin', 'company', 'title', 'preferences', 'preferences', 'preferences']],
+    ['/admin', { rows: { "a.status='pending'": [{ id, preferences: [], submitted_at: new Date() }] } }, ['reason']],
+  ] as [string, State, string[]][]) {
+    setup(t, state)
+    const fields = (await page(path)).match(/<(?:input|select|textarea) [^>]*>/g)!.filter((field) => !field.includes('type="hidden"'))
+    assert.deepEqual(fields.map((field) => / name="([^"]*)"/.exec(field)?.[1]), expected.map((name) => ownField(name, actor.id)), path)
+  }
+})
+
+test('a form is saved for the member it was shown to, and for nobody else', async (t) => {
+  for (const [run, fields, path, saved] of [
+    [actions.submitProfile, profile, '/community?tab=profile', '/community?tab=profile&done=Profile%20saved.'],
+    [actions.publishSlot, slot, '/community?tab=publish', '/community?tab=mine&done=Session%20published.'],
+    [actions.reviewApplication, { reason: 'Clear.' }, '/admin', '/admin?done=Application%20updated.'],
+  ] as const) {
+    for (const [member, address] of [[id, path], [actor.id, saved]]) {
+      setup(t, { rows: { 'select a.* from peermock.applications': [{ member_id: id }] } })
+      const form = new FormData()
+      for (const [name, value] of Object.entries({ id, decision: 'approve' })) form.set(name, value)
+      for (const [name, value] of Object.entries(fields)) form.set(ownField(name, member), value)
+      await assert.rejects(run(form), (redirect: { digest?: string }) => {
+        assert.equal(String(redirect.digest).split(';')[2], address)
+        return true
+      })
+    }
+  }
+})
+
 test('an applicant whose saved invite is rejected can enter another', async (t) => {
   setup(t, { member: null, invited: true })
-  assert.ok(!(await page('/community')).includes('name="invite"'))
+  assert.ok(!(await page('/community')).includes('name="invite.'))
   const html = await shows(actions.submitProfile, profile, '/community?tab=profile',
     'That invite code is invalid or has been rotated. Enter the current code.')
-  assert.ok(html.includes('name="invite"'))
+  assert.ok(html.includes('name="invite.'))
 })
 
 test('a suspended member can follow a link to ask questions', async (t) => {
