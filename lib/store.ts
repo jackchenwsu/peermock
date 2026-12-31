@@ -221,22 +221,30 @@ export async function cancel(actor: string, slotId: string, bookingId: string | 
   })
 }
 
-export async function myBookings(actor: string) {
+// Upcoming and in-progress sessions are never cut off. Past and canceled ones share a limit, latest start first.
+// The caller passes its own reading of the clock, so both agree on which sessions have ended.
+export async function myBookings(actor: string, now: number) {
   await requireMember(actor)
+  const current = `withdrawn_at is null and canceled_at is null and starts_at > $2::timestamptz - interval '1 hour'`
   // Without a current booking, the host's entry carries the time the last one was canceled.
   return (await db().query<Booking>(`
-    select s.id,s.host_id,s.kind,s.topic,s.starts_at,s.withdrawn_at,b.id as booking_id,g.nickname as partner,
-      case when b.id is null then (select max(c.canceled_at) from peermock.bookings c where c.slot_id=s.id) end as canceled_at
-    from peermock.slots s
-    left join peermock.bookings b on b.slot_id=s.id and b.canceled_at is null
-    left join peermock.members g on g.id=b.guest_id
-    where s.host_id=$1
+    with entries as (
+      select s.id,s.host_id,s.kind,s.topic,s.starts_at,s.withdrawn_at,b.id as booking_id,g.nickname as partner,
+        case when b.id is null then (select max(c.canceled_at) from peermock.bookings c where c.slot_id=s.id) end as canceled_at
+      from peermock.slots s
+      left join peermock.bookings b on b.slot_id=s.id and b.canceled_at is null
+      left join peermock.members g on g.id=b.guest_id
+      where s.host_id=$1
+      union all
+      select s.id,s.host_id,s.kind,s.topic,s.starts_at,s.withdrawn_at,b.id,h.nickname,b.canceled_at
+      from peermock.bookings b join peermock.slots s on s.id=b.slot_id join peermock.members h on h.id=s.host_id
+      where b.guest_id=$1
+    )
+    select * from entries where ${current}
     union all
-    select s.id,s.host_id,s.kind,s.topic,s.starts_at,s.withdrawn_at,b.id,h.nickname,b.canceled_at
-    from peermock.bookings b join peermock.slots s on s.id=b.slot_id join peermock.members h on h.id=s.host_id
-    where b.guest_id=$1
-    order by starts_at desc limit 100
-  `, [actor])).rows
+    (select * from entries where not (${current}) order by starts_at desc limit 100)
+    order by starts_at desc
+  `, [actor, new Date(now)])).rows
 }
 
 export async function bookingDetail(actor: string, bookingId: string) {

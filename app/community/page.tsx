@@ -62,9 +62,9 @@ export default async function Community({ searchParams }: {searchParams: Search}
       <PublishForm />
     </section>
   } else if (tab === 'mine') {
-    const bookings = await myBookings(actor.id)
-    // One reading of the clock, so every card is grouped and rendered against the same moment.
+    // One reading of the clock, so every card is selected, grouped and rendered against the same moment.
     const now = Date.now()
+    const bookings = await myBookings(actor.id, now)
     const hasEnded = (slot: Booking) => slot.starts_at.getTime() + 3600000 <= now
     const upcoming: Booking[] = []
     const past: Booking[] = []

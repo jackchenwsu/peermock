@@ -93,7 +93,7 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
     `, [id, next])).rows[0].id
     return { id, canceled, current: current ?? '' }
   }
-  const mine = async (actor: string, id: string) => (await store.myBookings(actor)).filter((entry) => entry.id === id)
+  const mine = async (actor: string, id: string) => (await store.myBookings(actor, Date.now())).filter((entry) => entry.id === id)
 
   await t.test('a session closes when its guest cancels, and the host can publish at the same time', async () => {
     const assertClosed = async (id: string) => {
@@ -533,6 +533,88 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
 
     await t.test('the ID is unknown or malformed', async () => {
       for (const id of [randomUUID(), 'not-an-id']) await expectSeen(id, [[owner, '404'], [guest, '404']])
+    })
+  })
+
+  await t.test('my sessions always lists every upcoming and in-progress session', async (t) => {
+    const minute = 60_000
+    const now = Date.now()
+    type Kind = 'open' | 'booked' | 'withdrawn' | 'canceled' | 'canceled earlier'
+    // Adds sessions one minute apart, the first of them starting the given minutes from now.
+    // Topics are the name and a number. A session canceled earlier has no withdrawn_at, as before sessions closed with their booking.
+    const add = async (host: string, guest: string, name: string, kind: Kind, from: number, count = 1) => {
+      await admin.query(`
+        with slot as (
+          insert into peermock.slots (host_id,kind,starts_at,topic,meeting_url,withdrawn_at)
+          select $1,'Coding',$3::timestamptz+n*interval '1 minute',$4||' '||n,'https://meet.example.test/many',
+            case when $5 in ('withdrawn','canceled') then now() end
+          from generate_series(0,$6::int-1) n returning id
+        ) insert into peermock.bookings (slot_id,guest_id,canceled_at)
+        select id,$2,case when $5<>'booked' then now() end from slot where $5 not in ('open','withdrawn')
+      `, [host, guest, new Date(now + from * minute), name, kind, count])
+    }
+    const topics = async (actor: string) => (await store.myBookings(actor, now)).map(({ topic }) => topic)
+    // The names in the order of the list, latest start first.
+    const latestFirst = (name: string, count: number, from = 0) => Array.from({ length: count }, (_, n) => `${name} ${from + count - 1 - n}`)
+    const nearest = async (host: string, guest: string) => {
+      await add(host, guest, 'in progress', 'booked', -30)
+      await add(host, guest, 'soon', 'booked', 60)
+    }
+
+    await t.test('with more than 100 later booked sessions', async () => {
+      const [host, guest] = await pair()
+      await nearest(host, guest)
+      await add(host, guest, 'later', 'booked', 1440, 101)
+      await add(host, guest, 'ended', 'booked', -1440)
+      for (const actor of [host, guest]) {
+        assert.deepEqual(await topics(actor), [...latestFirst('later', 101), 'soon 0', 'in progress 0', 'ended 0'])
+      }
+    })
+
+    for (const kind of ['canceled', 'canceled earlier'] as const) {
+      await t.test(`with more than 100 later sessions ${kind}`, async () => {
+        const [host, guest] = await pair()
+        await nearest(host, guest)
+        await add(host, guest, 'later', kind, 1440, 101)
+        for (const actor of [host, guest]) {
+          assert.deepEqual(await topics(actor), [...latestFirst('later', 100, 1), 'soon 0', 'in progress 0'])
+        }
+      })
+    }
+
+    await t.test('while past and canceled ones share a limit of 100, latest start first', async () => {
+      const [host, guest] = await pair()
+      await add(host, guest, 'waiting', 'open', 60)
+      await add(host, guest, 'removed', 'withdrawn', 1440, 40)
+      await add(host, guest, 'canceled', 'canceled', -1440, 30)
+      await add(host, guest, 'ended', 'booked', -2880, 40)
+      assert.deepEqual(await topics(host), [
+        ...latestFirst('removed', 40), 'waiting 0', ...latestFirst('canceled', 30), ...latestFirst('ended', 30, 10),
+      ])
+      assert.deepEqual(await topics(guest), [...latestFirst('canceled', 30), ...latestFirst('ended', 40)])
+    })
+
+    await t.test('until exactly 60 minutes after the start', async () => {
+      const [host, guest] = await pair()
+      await add(host, guest, 'last moment', 'booked', -60 + 1 / minute)
+      await add(host, guest, 'just ended', 'booked', -60)
+      await add(host, guest, 'later', 'canceled', 1440, 100)
+      for (const actor of [host, guest]) assert.deepEqual(await topics(actor), [...latestFirst('later', 100), 'last moment 0'])
+    })
+
+    await t.test('and nothing that belongs to other members', async () => {
+      const [[host, guest], [viewer, partner]] = [await pair(), await pair()]
+      for (const [index, kind] of (['open', 'booked', 'withdrawn', 'canceled', 'canceled earlier'] as const).entries()) {
+        await add(host, guest, `future ${kind}`, kind, 1440 * (index + 1))
+        await add(host, guest, `past ${kind}`, kind, -1440 * (index + 1))
+      }
+      assert.deepEqual(await topics(viewer), [])
+      await add(viewer, partner, 'hosting', 'booked', 120)
+      await add(partner, viewer, 'visiting', 'booked', 60)
+      assert.deepEqual(await topics(viewer), ['hosting 0', 'visiting 0'])
+      assert.deepEqual(await topics(guest), [
+        'future canceled earlier 0', 'future canceled 0', 'future booked 0', 'past booked 0', 'past canceled 0', 'past canceled earlier 0',
+      ])
     })
   })
 
