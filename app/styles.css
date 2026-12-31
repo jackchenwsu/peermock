@@ -110,6 +110,9 @@ button:disabled { opacity: .55; cursor: default; filter: none; }
 .card dialog:focus { outline: none; }
 .card dialog::backdrop { background: rgb(18 51 40 / .5); }
 .card dialog h2 + p { margin-top: .5rem; }
+.signed-in { display: contents; }
+.signed-in[inert], [data-left] .signed-in { visibility: hidden; }
+.guard { position: fixed; inset: 30% 0 auto; width: min(420px, calc(100% - 48px)); margin-inline: auto; text-align: center; }
 .empty { display: grid; gap: .35rem; border: 1px dashed #acb6a7; border-radius: .9rem; padding: 2rem; }
 .section-gap { margin-top: 1.35rem; }
 section > .cards, section > .metrics { margin-top: .7rem; }

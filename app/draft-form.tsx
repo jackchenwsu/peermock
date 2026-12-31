@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useRef, useState, type FormEvent } from 'react'
 import type { Rejected } from './actions'
+import { ownField } from '@/lib/domain'
 import type { Messages } from '@/lib/page-messages'
 import { showDone } from './page-notice'
 
@@ -10,7 +11,9 @@ const unconfirmed = 'We couldn’t confirm that this was saved. What you wrote i
 // Every field, so a changed outcome counts as much as changed text.
 type Content = Record<string, string>
 // React adds hidden fields of its own to a page the server rendered, so that it works without JavaScript.
-const read = (form: HTMLFormElement) => Object.fromEntries([...new FormData(form)].filter(([name]) => !name.startsWith('$ACTION'))) as Content
+// The fields are named with ownField. The content has their plain names.
+const read = (form: HTMLFormElement) => Object.fromEntries([...new FormData(form)]
+  .filter(([name]) => !name.startsWith('$ACTION')).map(([name, value]) => [name.split('.')[0], value])) as Content
 // A select with nothing chosen is missing from the form's data.
 const same = (one: Content, other: Content) => Object.keys({ ...one, ...other }).every((name) => (one[name] ?? '') === (other[name] ?? ''))
 
@@ -92,12 +95,13 @@ export function useDraftForm<Draft extends Content>({ action, member, id, button
     shown.current = untouched ? next : null
     if (!untouched) return
     for (const [name, value] of Object.entries(next)) {
-      const field = form.elements.namedItem(name) as HTMLInputElement
-      if (field.value === value) continue
+      const field = form.elements.namedItem(ownField(name, member)) as HTMLInputElement | null
+      // The hidden id isn't an own field, and always matches.
+      if (!field || field.value === value) continue
       field.value = value
       field.dispatchEvent(new Event('input', { bubbles: true }))
     }
-  }, [latest])
+  }, [latest, member])
 
   // Calling the action here, not through the form, leaves the fields exactly as typed.
   function onSubmit(event: FormEvent<HTMLFormElement>) {

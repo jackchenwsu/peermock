@@ -28,6 +28,12 @@ export function id(form: FormData, name = 'id') {
   return value
 }
 
+// The name of a form field that belongs to one member. Every field a signed-in member can edit uses it.
+// Hidden fields keep plain names.
+export function ownField(name: string, member: string) {
+  return `${name}.${member}`
+}
+
 export function pageNumber(value: unknown) {
   return typeof value === 'string' && /^[1-9]\d{0,5}$/.test(value) ? Number(value) : 1
 }

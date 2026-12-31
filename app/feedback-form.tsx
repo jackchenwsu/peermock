@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { ownField } from '@/lib/domain'
 import { saveFeedback } from './actions'
 import { useDraftForm } from './draft-form'
 import { NoteField } from './note-field'
@@ -14,10 +15,10 @@ export function FeedbackForm({ member, id, outcome, note }: {member: string; id:
 
   return <form className="stack" {...form}>
     <input type="hidden" name="id" value={id} />
-    <label>Session outcome<select name="outcome" defaultValue={shown.outcome} required suppressHydrationWarning>
+    <label>Session outcome<select name={ownField('outcome', member)} defaultValue={shown.outcome} required suppressHydrationWarning>
       <option value="" disabled>Select an outcome</option><option value="completed">Completed</option><option value="no_show">Partner didn’t show</option>
     </select></label>
-    <NoteField>{shown.note}</NoteField>
+    <NoteField name={ownField('note', member)}>{shown.note}</NoteField>
     {message}
     <button className="secondary">Save feedback</button>
   </form>

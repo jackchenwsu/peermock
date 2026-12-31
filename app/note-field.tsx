@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 const limit = 1200
 
 // The note comes in as children which React leaves out when it describes a component in a warning.
-export function NoteField({ children: saved }: {children: string}) {
+export function NoteField({ name, children: saved }: {name: string; children: string}) {
   const id = useId()
   const guidance = useId()
   const counter = useId()
@@ -28,7 +28,7 @@ export function NoteField({ children: saved }: {children: string}) {
     <label htmlFor={id}>Private feedback for your partner (optional)</label>
     {/* Outside the label, so it describes the field without becoming part of its name. */}
     <p id={guidance} className="hint guidance">Optional: name one thing that went well, give a specific example, and suggest one next step.</p>
-    <textarea ref={field} id={id} name="note" maxLength={limit} defaultValue={saved} aria-describedby={`${guidance} ${counter}`} onInput={count} suppressHydrationWarning />
+    <textarea ref={field} id={id} name={name} maxLength={limit} defaultValue={saved} aria-describedby={`${guidance} ${counter}`} onInput={count} suppressHydrationWarning />
     <p id={counter} className="hint count">{left !== undefined && `${left.toLocaleString('en-US')} ${left === 1 ? 'character' : 'characters'} left`}</p>
   </div>
 }

@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef } from 'react'
+import { ownField } from '@/lib/domain'
 import { reportBooking } from './actions'
 import { useDraftForm } from './draft-form'
 
@@ -21,7 +22,7 @@ export function ReportForm({ member, id }: {member: string; id: string}) {
   return <details ref={section} className="panel section-gap" open={Boolean(draft)}><summary>Report an issue</summary>
     <form className="stack section-gap" {...form}>
       <input type="hidden" name="id" value={id} />
-      <label>Reason for report (visible to admins only)<textarea ref={reason} name="reason" minLength={4} maxLength={600} required defaultValue={draft?.reason} suppressHydrationWarning /></label>
+      <label>Reason for report (visible to admins only)<textarea ref={reason} name={ownField('reason', member)} minLength={4} maxLength={600} required defaultValue={draft?.reason} suppressHydrationWarning /></label>
       {message}
       <button className="secondary">Submit report</button>
     </form>

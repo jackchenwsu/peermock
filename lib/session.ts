@@ -68,7 +68,12 @@ const read = (key: string, values: { name: string; value: string }[]) =>
 
 // Every session cookie is written here, and only after its final token has been checked.
 // With `refreshing`, the stored session is being renewed and stays untouched when the new one is not ready.
-export function sessionCookies(store: Store, { refreshing = false } = {}) {
+export function sessionCookies({ getAll, set }: Store, { refreshing = false } = {}) {
+  // Only the server reads these cookies.
+  const store: Store = {
+    getAll,
+    set: (values) => set(values.map((cookie) => ({ ...cookie, options: { ...cookie.options, httpOnly: true } }))),
+  }
   let latest: { token: string; written: Promise<void> } | undefined
 
   async function write(key: string, session: Tokens, other: Cookie[], options?: CookieOptions) {

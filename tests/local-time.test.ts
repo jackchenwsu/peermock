@@ -55,10 +55,10 @@ for (const [zone, expected, end] of [
 ]) {
   test(`${zone}: WebKit shows dates in the member’s time zone, worded as in other browsers`, async (t) => {
     formatLikeWebKit(t)
-    mount(t, zone, createElement('div', null, createElement(LocalTime, { iso }), createElement(PublishForm)))
+    mount(t, zone, createElement('div', null, createElement(LocalTime, { iso }), createElement(PublishForm, { member: 'alex' })))
     await new Promise((resolve) => setImmediate(resolve))
     assert.equal(container.all('time')[0].text, expected)
-    const input = container.all('input').find(({ name }) => name === 'localStartsAt')!
+    const input = container.all('input').find(({ name }) => name === 'localStartsAt.alex')!
     input.value = '2027-01-05T23:30'
     flushSync(() => input.dispatch('input'))
     assert.equal(container.all('p').find(({ attributes }) => attributes.get('role') === 'status')!.text, end)
