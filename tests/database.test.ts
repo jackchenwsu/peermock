@@ -656,35 +656,43 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
       const { outcome, note, version } = await store.bookingDetail(actor, booking)
       return { outcome, note, version }
     }
+    // The version a save returns is the one the page shows.
+    const savedAs = async (result: Awaited<ReturnType<typeof store.respond>>) => {
+      const now = await seen()
+      assert.deepEqual(result, { saved: now.version })
+      return { ...now, version: now.version! }
+    }
     assert.deepEqual(await seen(), { outcome: null, note: null, version: null })
-    assert.equal(await save('First', ''), 'saved')
-    const first = await seen()
-    assert.deepEqual([first.outcome, first.note], ['completed', 'First'])
-    assert.ok(first.version)
+    const { version: first, ...firstContent } = await savedAs(await save('First', '0'))
+    assert.deepEqual(firstContent, { outcome: 'completed', note: 'First' })
 
     // A retry after a lost answer still has the old version. It is not a conflict, and it writes nothing.
-    assert.equal(await save('First', ''), 'saved')
-    assert.deepEqual(await seen(), first)
-    assert.deepEqual(await save('Other', ''), first)
-    assert.deepEqual(await store.respond(guest, booking, { outcome: 'no_show', note: 'First', version: '' }), first)
-    assert.deepEqual(await seen(), first)
+    assert.deepEqual(await save('First', '0'), { saved: first })
+    // Nor does it replace anything when the version is unknown.
+    assert.deepEqual(await save('First', ''), { saved: first })
+    const kept = { stored: { ...firstContent, version: first } }
+    for (const version of ['0', '']) assert.deepEqual(await save('Other', version), kept)
+    assert.deepEqual(await store.respond(guest, booking, { outcome: 'no_show', note: 'First', version: '0' }), kept)
+    assert.deepEqual(await seen(), kept.stored)
 
     // A late request from before "First" was saved again must not count as newer.
-    assert.equal(await save('First', first.version!), 'saved')
-    const again = await seen()
-    assert.notEqual(again.version, first.version)
-    assert.deepEqual(await save('Late', first.version!), again)
+    const again = await savedAs(await save('First', first))
+    assert.notEqual(again.version, first)
+    assert.deepEqual(await save('Late', first), { stored: again })
     assert.deepEqual(await seen(), again)
 
     // The partner's own feedback is separate.
-    assert.equal(await save('From the host', '', host), 'saved')
+    const other = await save('From the host', '0', host)
+    assert.deepEqual(other, { saved: (await seen(host)).version })
     assert.deepEqual(await seen(), again)
 
     await t.test('also when two saves arrive together', async () => {
       const results = await Promise.all([save('Tab one', again.version!), save('Tab two', again.version!)])
       const now = await seen()
-      assert.deepEqual(results.filter((result) => result !== 'saved'), [now])
-      assert.equal(now.note, results[0] === 'saved' ? 'Tab one' : 'Tab two')
+      const [refused, ...rest] = results.filter((result) => typeof result === 'object' && 'stored' in result)
+      assert.deepEqual([refused, rest], [{ stored: now }, []])
+      assert.equal(now.note, results[0] === refused ? 'Tab two' : 'Tab one')
+      assert.deepEqual(results.find((result) => result !== refused), { saved: now.version })
     })
   })
 

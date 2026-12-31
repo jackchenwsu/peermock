@@ -6,6 +6,7 @@ import { reportBooking, saveFeedback } from '../app/actions'
 import { FeedbackForm } from '../app/feedback-form'
 import { PageNotice } from '../app/page-notice'
 import { ReportForm } from '../app/report-form'
+import { SignInMark, SignOut } from '../app/sign-in-mark'
 import { ownField } from '../lib/domain'
 import type { Feedback } from '../lib/store'
 import { newerFeedback } from '../lib/page-messages'
@@ -24,8 +25,6 @@ Object.assign(process.env, {
   NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:1', NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'test-key',
   DATABASE_URL: 'postgresql://127.0.0.1:1/unused',
 })
-// With a window, the auth client opens a channel that keeps the test running.
-Reflect.deleteProperty(globalThis, 'BroadcastChannel')
 
 const actor = { id: '00000000-0000-4000-8000-000000000001', email: 'alex@example.test' }
 const partner = '00000000-0000-4000-8000-000000000002'
@@ -49,6 +48,7 @@ function setup(t: TestContext, { signedIn = true, available = true, ended = true
     if (sql.includes('insert into peermock.feedback')) {
       saved.push({ outcome: values[2], note: values[3] })
       feedback.stored = { outcome: String(values[2]), note: String(values[3]), version: `v${++writes}` }
+      return { rows: [{ version: feedback.stored.version }] }
     }
     if (sql.includes('insert into peermock.reports')) {
       if (existing.length) return { rows: [] }
@@ -76,7 +76,7 @@ for (const [name, note] of [
 ]) {
   test(`accepts a 1,200-character note as a browser submits it: ${name}`, async (t) => {
     const saved = setup(t)
-    assert.equal(await saveFeedback(null, draft(note)), null)
+    assert.deepEqual(await saveFeedback(null, draft(note)), { saved: 'v1' })
     const [{ note: stored }] = saved
     assert.equal(stored, note.replaceAll('\r\n', '\n'))
     assert.equal(String(stored).length, 1200)
@@ -111,10 +111,10 @@ test('keeps the typed note, outcome and count on screen with the error', async (
   t.after(() => Object.assign(window, { location: { search: '' } }))
   const root = createRoot(container as never)
   t.after(() => flushSync(() => root.unmount()))
-  flushSync(() => root.render(createElement(FeedbackForm, { member: actor.id, id: booking, outcome: 'completed', note: 'Saved.', version: 'v0' })))
+  flushSync(() => root.render(createElement(FeedbackForm, { member: actor.id, session: 'one', id: booking, outcome: 'completed', note: 'Saved.', version: 'v0' })))
   const [form] = container.all('form')
   const [note] = container.all('textarea')
-  const [outcome] = container.all('select')
+  const [, outcome] = container.all('select')
   let resets = 0
   Object.assign(form, { reset: () => { resets++ } })
   const alert = () => form.all('p').find((item) => item.attributes.get('role') === 'alert')?.text
@@ -174,7 +174,7 @@ for (const scripted of [true, false]) {
       }
       // Without scripts, nothing comes back to show in the form.
       const other = await run(null, form(partner))
-      assert.equal(other?.error, scripted ? `You’re signed out. Sign in again in another tab, then ${again} here.` : undefined)
+      assert.equal(other && 'error' in other ? other.error : undefined, scripted ? `You’re signed out. Sign in again in another tab, then ${again} here.` : undefined)
       assert.deepEqual(saved, [])
       // Without scripts, saving ends in a redirect.
       await run(null, form(actor.id)).catch((redirect) => { assert.ok(redirect.digest) })
@@ -260,8 +260,8 @@ test('keeps the typed reason in the open report section, and the error off the f
   const root = createRoot(container as never)
   t.after(() => flushSync(() => root.unmount()))
   flushSync(() => root.render([
-    createElement(FeedbackForm, { key: 'feedback', member: actor.id, id: booking, outcome: '', note: '', version: '' }),
-    createElement(ReportForm, { key: 'report', member: actor.id, id: booking }),
+    createElement(FeedbackForm, { key: 'feedback', member: actor.id, session: 'one', id: booking, outcome: '', note: '', version: '0' }),
+    createElement(ReportForm, { key: 'report', member: actor.id, session: 'one', id: booking }),
   ]))
   const [details] = container.all('details')
   const [feedback, form] = container.all('form')
@@ -295,10 +295,10 @@ const lost = 'We couldn’t confirm that this was saved. What you wrote is still
 let pages = 0
 function page(t: TestContext, { stored = { outcome: '', note: '' } } = {}) {
   const waiting: { resolve: () => void; reject: (error: Error) => void }[] = []
-  const first = stored.outcome ? 'v0' : ''
+  const first = stored.outcome ? 'v0' : '0'
   const server: { stored?: Feedback } = { stored: stored.outcome ? { ...stored, version: first } : undefined }
   let lose = false
-  // Feedback that was sent without an answer stays in the browser tab, so each test has its own session.
+  // Feedback that was sent without an answer stays in the browser tab, so each test has its own page.
   const id = booking.replace(/...$/, String(100 + ++pages))
   const saved = setup(t, {
     answer: () => new Promise<void>((resolve, reject) => waiting.push({ resolve, reject })),
@@ -317,10 +317,10 @@ function page(t: TestContext, { stored = { outcome: '', note: '' } } = {}) {
     Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT')
   })
   // The page as the server rendered it with this feedback.
-  const show = (feedback = stored, member = actor.id) => act(() => root.render([
+  const show = (feedback = stored, member = actor.id, session = 'one') => act(() => root.render([
     createElement(PageNotice, { key: 'notice' }),
-    createElement(FeedbackForm, { key: 'feedback', member, id, ...versioned(feedback) }),
-    createElement(ReportForm, { key: 'report', member, id }),
+    createElement(FeedbackForm, { key: 'feedback', member, session, id, ...versioned(feedback) }),
+    createElement(ReportForm, { key: 'report', member, session, id }),
   ]))
   show()
   // The save takes a few turns of the event loop. Then act finishes everything React has left to do, however long that takes.
@@ -335,7 +335,7 @@ function page(t: TestContext, { stored = { outcome: '', note: '' } } = {}) {
     get reporting() { return container.all('form')[1] },
     get note() { return container.all('textarea')[0] },
     get reason() { return container.all('textarea')[1] },
-    get outcome() { return container.all('select')[0] },
+    get outcome() { return container.all('select')[1] },
     get details() { return container.all('details')[0] },
     messages: () => container.all('p').filter((item) => item.attributes.has('role')).map((item) => item.text),
     type(field: ReturnType<typeof container.all>[number], value: string) {
@@ -353,9 +353,9 @@ function page(t: TestContext, { stored = { outcome: '', note: '' } } = {}) {
     notice: () => container.all('div').filter((item) => item.attributes.get('class') === 'notice').map((item) => item.text),
     leave() { act(() => root.unmount()) },
     // Back shows the page the browser kept, which can be older than what is stored now.
-    async back(feedback = stored, member = actor.id) {
+    async back(feedback = stored, member = actor.id, session = 'one') {
       root = createRoot(container as never)
-      await settle(() => show(feedback, member))
+      await settle(() => show(feedback, member, session))
     },
   }
 }
@@ -595,28 +595,85 @@ test('a current page settles a lost answer', async (t) => {
   assert.deepEqual([on.note.value, on.messages()], ['Sent', []])
 })
 
-test('edits after lost answers replace the member’s own save without asking', async (t) => {
+for (const [name, refreshed] of [['', false], [', also when the page shows it', true]] as const) {
+  test(`edits after a lost answer do not replace the same text without asking${name}`, async (t) => {
+    const on = await loseSave(t)
+    on.type(on.note, 'Edited')
+    // Nothing tells the form whether this is its own save.
+    on.server.stored = { ...on.server.stored!, version: 'other' }
+    if (refreshed) on.show({ ...old, note: 'Sent' })
+    await on.submit(on.feedback)
+    assert.deepEqual([on.note.value, on.messages(), on.server.stored.note], ['Edited', [newerFeedback], 'Sent'])
+    assert.deepEqual(on.notice(), ['Your saved feedback · CompletedSentUse saved version'])
+    await on.submit(on.feedback)
+    await on.answer()
+    assert.deepEqual([on.messages(), on.server.stored.note], [['Feedback saved.'], 'Edited'])
+  })
+}
+
+test('once the server confirms the same text again, edits continue from it', async (t) => {
   const on = await loseSave(t)
-  on.type(on.note, 'Edited once')
   await on.submit(on.feedback)
-  await on.lose()
-  on.leave()
-  await on.back()
-  assert.equal(on.note.value, 'Edited once')
-  on.type(on.note, 'Edited twice')
+  assert.deepEqual([on.messages(), on.saved.length], [['Feedback saved.'], 1])
+  on.type(on.note, 'Continued')
   await on.submit(on.feedback)
   await on.answer()
-  assert.deepEqual([on.messages(), on.server.stored?.note], [['Feedback saved.'], 'Edited twice'])
+  assert.deepEqual([on.messages(), on.server.stored?.note], [['Feedback saved.'], 'Continued'])
 })
 
-test('a page that is refreshed after a lost answer keeps newer edits and says that the earlier version was saved', async (t) => {
+// The other tabs of the same browser.
+function otherTabs() {
+  const open: { onmessage?: (event: { data: unknown }) => void }[] = []
+  class Channel {
+    onmessage?: (event: { data: unknown }) => void
+    constructor() { open.push(this) }
+    postMessage() {}
+  }
+  Object.assign(globalThis, { BroadcastChannel: Channel })
+  flushSync(() => createRoot(document.createElement('div') as never).render(createElement(SignInMark, { session: 'one', at: 0.1 })))
+  Reflect.deleteProperty(globalThis, 'BroadcastChannel')
+  return (data: unknown) => { for (const { onmessage } of open) onmessage?.({ data }) }
+}
+
+test('what was sent without an answer is forgotten when the sign-in ends, in this tab or another', async (t) => {
+  const tell = otherTabs()
+  const rest = document.createElement('div') as never as typeof container
+  const root = createRoot(rest as never)
+  t.after(() => flushSync(() => root.unmount()))
+  let at = 1
+  const mark = (session: string, time = ++at) => act(() => root.render([createElement(SignInMark, { key: 'mark', session, at: time }), createElement(SignOut, { key: 'out' })]))
+
+  for (const [name, end, forgotten] of [
+    ['the same sign-in on another page', () => mark('one'), false],
+    ['the same sign-in in another tab', () => tell({ session: 'one', at: ++at }), false],
+    ['a page kept from an earlier sign-in', () => mark('zero', 0.5), false],
+    ['signing out here', () => act(() => { rest.all('form')[0].dispatch('submit') }), true],
+    ['signing out in another tab', () => tell(null), true],
+    ['another sign-in here', () => mark('two'), true],
+    ['another sign-in in another tab', () => tell({ session: 'two', at: ++at }), true],
+    ['a page for nobody', () => mark(''), true],
+  ] as const) {
+    for (const late of [false, true]) {
+      mark('one')
+      const on = page(t, { stored: old })
+      on.type(on.note, 'Sent')
+      await on.submit(on.feedback)
+      if (!late) await on.lose()
+      on.leave()
+      end()
+      if (late) await on.lose()
+      await on.back()
+      assert.deepEqual([on.note.value, on.messages()], forgotten ? ['Old', []] : ['Sent', [lost]], `${name}, ${late ? 'before' : 'after'} the answer`)
+      on.leave()
+    }
+  }
+})
+
+test('what was sent without an answer never shows on a page from another sign-in by the same member', async (t) => {
   const on = await loseSave(t)
-  on.type(on.note, 'Newer')
-  on.show({ ...old, note: 'Sent' })
-  assert.deepEqual([on.note.value, on.messages()], ['Newer', [newer('Save feedback')]])
-  await on.submit(on.feedback)
-  await on.answer()
-  assert.equal(on.server.stored?.note, 'Newer')
+  on.leave()
+  await on.back(old, actor.id, 'two')
+  assert.deepEqual([on.note.value, on.messages()], ['Old', []])
 })
 
 for (const choice of ['replaces it', 'uses it'] as const) {

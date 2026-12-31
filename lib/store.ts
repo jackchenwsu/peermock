@@ -278,11 +278,12 @@ export async function canceledBooking(actor: string, bookingId: string) {
 }
 
 // 'duplicate' means that nothing was written because this member already sent the same report.
-// Feedback comes with the version its author last saw, or '' for none. PostgreSQL gives a row a new xmin at every write.
+// Feedback comes with the version its author started from, or '' if that is unknown. PostgreSQL gives a row a new xmin at every write.
+// Saving it returns the version that is stored now.
 // If the stored feedback has changed since, nothing is written and the stored feedback is returned.
 export async function respond(
   actor: string, bookingId: string, response: {reason: string} | Feedback,
-): Promise<'saved' | 'duplicate' | Feedback> {
+): Promise<'saved' | 'duplicate' | { saved: string } | { stored: Feedback }> {
   return transaction(async (client) => {
     await requireMember(actor, client)
     const { rows: [booking] } = await client.query<{ partner: string; ended: boolean }>(`
@@ -310,14 +311,15 @@ export async function respond(
       select outcome,note,xmin::text as version from peermock.feedback where booking_id=$1 and author_id=$2
     `, [bookingId, actor])
     if (stored && stored.version !== response.version) {
-      // The same content again is a retry of a save whose answer was lost.
-      return stored.outcome === response.outcome && stored.note === response.note ? 'saved' : stored
+      // The same content again replaces nothing, so it counts as saved.
+      return stored.outcome === response.outcome && stored.note === response.note ? { saved: stored.version } : { stored }
     }
-    await client.query(`
+    const { rows: [written] } = await client.query<{ version: string }>(`
       insert into peermock.feedback (booking_id,author_id,outcome,note) values ($1,$2,$3,$4)
       on conflict (booking_id,author_id) do update set outcome=excluded.outcome,note=excluded.note
+      returning xmin::text as version
     `, [bookingId, actor, response.outcome, response.note])
-    return 'saved'
+    return { saved: written.version }
   })
 }
 

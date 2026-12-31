@@ -106,7 +106,7 @@ class Option extends Element {
   selected = false
   constructor() {
     super('OPTION')
-    Object.defineProperty(this, 'value', { get: () => this.attributes.get('value') ?? '' })
+    Object.defineProperty(this, 'value', { get: () => this.attributes.get('value') ?? '', set: (value: string) => { this.setAttribute('value', value) } })
   }
 }
 
@@ -149,6 +149,8 @@ export function installDom() {
     location: { search: '' }, history: { pushState() {}, replaceState() {} }, scrollTo() {},
   }
   Object.assign(document, { defaultView: window })
+  // An open channel keeps the test running. The auth client and the sign-in mark open one when there is a window.
+  Reflect.deleteProperty(globalThis, 'BroadcastChannel')
   Object.assign(globalThis, { window, self: window, document, FormData: FormDataOfForm })
   return new Element('DIV')
 }

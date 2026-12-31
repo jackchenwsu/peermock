@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation'
 import { cache } from 'react'
 import { db } from './db'
 import { loginPath, returnSession } from './domain'
-import { sessionCookies } from './session'
+import { sessionCookies, sessionId } from './session'
 import { member } from './store'
 
 // For signing in, where cookies can be written.
@@ -38,6 +38,12 @@ export async function requireUser(session?: string) {
   const current = await user()
   if (!current) redirect(loginPath('login', undefined, session))
   return current
+}
+
+// Tells this sign-in from any other, also by the same member. The browser gets no part of the session itself.
+export async function signInMark(member: string) {
+  const session = await sessionId((await cookies()).getAll())
+  return createHash('sha256').update(`${member} ${session}`).digest('hex').slice(0, 16)
 }
 
 // Where a finished sign-in leads. The session page decides what a member sees there.

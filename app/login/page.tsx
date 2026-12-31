@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { cookies, headers } from 'next/headers'
 import { continueWithGoogle, resendCode, sendCode, verifyCode } from '../actions'
+import { user } from '@/lib/auth'
 import { loginFlow, loginPath, returnSession } from '@/lib/domain'
 import { googleEnabled, inAppBrowser } from '@/lib/google'
 import { loginNotice, signedOutHere } from '@/lib/login-messages'
@@ -21,7 +22,7 @@ export default async function Login({ searchParams }: {searchParams: Search}) {
     <input type="hidden" name="mode" value={mode} />
     {session && <input type="hidden" name="mock" value={session} />}
   </>
-  return <Frame><section className="narrow">
+  return <Frame session={await user() ? undefined : ''}><section className="narrow">
     <h1>{email ? 'Verify your email' : join ? 'Join PeerMock' : 'Member sign in'}</h1>
     <Notice {...notice} />
     {google && <form key="google" className="google" action={continueWithGoogle}>

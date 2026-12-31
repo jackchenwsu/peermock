@@ -66,6 +66,14 @@ const decode = (value: string) => JSON.parse(value.startsWith(prefix) ? stringFr
 const read = (key: string, values: { name: string; value: string }[]) =>
   combineChunks(key, async (name) => values.find((cookie) => cookie.name === name)?.value)
 
+const cookieKey = () => `sb-${new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).hostname.split('.')[0]}-auth-token`
+
+// Stays the same when the session is renewed.
+export async function sessionId(values: { name: string; value: string }[]): Promise<string | undefined> {
+  const stored = await read(cookieKey(), values)
+  return stored ? claims(decode(stored).access_token)?.session_id : undefined
+}
+
 // Every session cookie is written here, and only after its final token has been checked.
 // With `refreshing`, the stored session is being renewed and stays untouched when the new one is not ready.
 export function sessionCookies({ getAll, set }: Store, { refreshing = false } = {}) {
@@ -133,8 +141,7 @@ async function confirms(response: Response) {
 export async function endSessions(values: { name: string; value: string }[]) {
   let session: Tokens & { expires_at?: number }
   try {
-    const key = `sb-${new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).hostname.split('.')[0]}-auth-token`
-    session = decode((await read(key, values))!)
+    session = decode((await read(cookieKey(), values))!)
     if (!session.refresh_token) return true
   } catch {
     return true

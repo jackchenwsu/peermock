@@ -1,10 +1,11 @@
 'use client'
 
 import { useActionState, useEffect, useRef, useState, type FormEvent } from 'react'
-import type { Rejected } from './actions'
+import type { Answer, Rejected } from './actions'
 import { ownField } from '@/lib/domain'
 import type { Messages } from '@/lib/page-messages'
 import { showDone } from './page-notice'
+import { onSignInEnd } from './sign-in-mark'
 
 const unconfirmed = 'We couldn’t confirm that this was saved. What you wrote is still here. Check your connection and try again.'
 
@@ -21,31 +22,34 @@ const same = (one: Content, other: Content) => Object.keys({ ...one, ...other })
 
 type Send = {
   content: Content
-  result: Promise<Rejected<unknown> | null | undefined>
+  result: Promise<Answer<unknown> | undefined>
   // Unsure when no answer came. The server may have saved it or not, or may still do so.
   state: 'sending' | 'saved' | 'unsure' | 'rejected'
-  // The one before it that may be stored.
+  // An unsure one from before it.
   before?: Send
 }
 
-// Whether the page's data shows that this was saved. A page from before the save still has the version the save started from.
+// Whether the page shows this content as stored. A page from before the save still has the version the save started from.
+// This says nothing about who stored it, so it must never decide that something may be replaced.
 const arrived = (send: Send, stored: Content) => same({ ...send.content, ...stored }, send.content) && stored.version !== send.content.version
 
 // The save each form is sending. It outlives the form, because the member can leave the page and come back before the answer.
 // Sending nothing else until then is what stops an older version from replacing a newer one.
-// A save that failed after the member left stays here until they come back. Only this tab has it, and only for that member.
+// A save that failed after the member left stays here until they come back. Only this tab has it, and only until that sign-in ends.
 // Stored content also stays while a save is unsure, because Next.js keeps showing the page from before it.
 const sends = new Map<string, Send>()
+onSignInEnd(() => sends.clear())
 
-type Answer = { error: string; stored?: Content } | { saved: Content } | { waiting: Content }
+type Status = { error: string; stored?: Content } | { saved: Content } | { waiting: Content }
 
 // For a form on a session page. Whatever the server answers, the form keeps what the member typed after sending it,
 // and nothing outside the form is rebuilt, so unsaved text in the other form stays too.
 // Its fields set suppressHydrationWarning, because browser extensions change them before React starts.
 // That covers only a field's own attributes, not the elements around it.
-export function useDraftForm<Draft extends Content>({ action, member, id, button, done, stored, onAnswer }: {
-  action: (previous: Rejected<Draft> | null, form: FormData) => Promise<Rejected<Draft> | null>
+export function useDraftForm<Draft extends Content>({ action, member, session, id, button, done, stored, onAnswer }: {
+  action: (previous: Answer<Draft>, form: FormData) => Promise<Answer<Draft>>
   member: string
+  session: string
   id: string
   button: string
   done: Messages['done']
@@ -55,17 +59,18 @@ export function useDraftForm<Draft extends Content>({ action, member, id, button
   onAnswer?: (saved: boolean) => void
 }) {
   const path = `/mock/${id}`
-  const key = `${member} ${id} ${button}`
+  const key = `${member} ${session} ${id} ${button}`
   // Only for a form posted without JavaScript. It posts to this path, and the page comes back with the rejected draft in it.
-  const [rejected, post] = useActionState(action, null, path)
-  // The latest content from this form that may be stored, also after it is confirmed.
-  const sent = useRef(sends.get(key))
+  const [posted, post] = useActionState(action, null, path)
+  const rejected = posted && 'error' in posted ? posted : null
   // Set when the member comes back to a form that was still sending, or that never learned whether it saved.
   const [resumed] = useState(() => {
     const send = sends.get(key)
     return send?.state === 'unsure' && stored && arrived(send, stored) ? undefined : send
   })
-  const [answer, setAnswer] = useState<Answer | null>(rejected && { error: rejected.error, stored: rejected.stored })
+  // The save this form is sending or sent last.
+  const latestSend = useRef(resumed)
+  const [answer, setAnswer] = useState<Status | null>(rejected && { error: rejected.error, stored: rejected.stored })
   const [changed, setChanged] = useState(false)
   const element = useRef<HTMLFormElement>(null)
   const notice = useRef<HTMLParagraphElement>(null)
@@ -92,27 +97,34 @@ export function useDraftForm<Draft extends Content>({ action, member, id, button
   }
 
   function setVersion(version: string) {
-    (element.current!.elements.namedItem(ownField('version', member)) as HTMLInputElement).value = version
+    const choice = element.current!.elements.namedItem(ownField('version', member)) as HTMLSelectElement
+    choice.options[1].value = version
+    choice.value = version
   }
 
   async function follow(send: Send) {
-    // Null means saved. No answer at all, such as a lost connection, must not cost the member their text.
+    // No answer at all, such as a lost connection, must not cost the member their text.
     const result = await send.result
-    send.state = result === null ? 'saved' : result ? 'rejected' : 'unsure'
-    if (result === null) sends.delete(key)
+    const rejection = result && 'error' in result ? result : undefined
+    const saved = result !== undefined && !rejection
+    send.state = saved ? 'saved' : rejection ? 'rejected' : 'unsure'
+    // Not if the sign-in it was sent with has ended.
+    const kept = sends.get(key) === send
+    if (kept && saved) sends.delete(key)
     // The member left the page.
     if (!element.current) return
-    if (result || !stored) sends.delete(key)
-    if (result) {
-      // This answer says nothing about the save before it, unless it came with the stored version.
-      sent.current = result.stored ? undefined : send.before
-      if (result.stored) setVersion(result.stored.version)
-      else if (stored && send.before?.state === 'unsure') sends.set(key, send.before)
+    if (kept && (rejection || !stored)) {
+      sends.delete(key)
+      // This answer says nothing about an unsure save before it, unless it came with the stored version.
+      if (stored && send.before && !rejection?.stored) sends.set(key, send.before)
     }
+    // Only the server knows which version this save became, or which one the member is about to see.
+    const version = rejection ? rejection.stored?.version : result && 'saved' in result ? result.saved : undefined
+    if (version) setVersion(version)
     const differs = !same(send.content, read(element.current))
     setChanged(differs)
-    onAnswer?.(result === null && !differs)
-    if (result !== null) return setAnswer({ error: result?.error ?? unconfirmed, stored: result?.stored })
+    onAnswer?.(saved && !differs)
+    if (!saved) return setAnswer({ error: rejection?.error ?? unconfirmed, stored: rejection?.stored })
     if (differs) return setAnswer({ saved: send.content })
     shown.current = send.content
     setAnswer(null)
@@ -128,7 +140,7 @@ export function useDraftForm<Draft extends Content>({ action, member, id, button
   }, [resumed])
 
   // Going back can show a page from before a save, and the stored version arrives later. Show it unless the member typed something else.
-  // Then the form keeps the version it started from, unless the newer one is the member's own save from this form.
+  // Then the form keeps the version it started from, also when the newer one looks like something sent from here. The server asks.
   const latest = stored && JSON.stringify({ id, ...stored })
   useEffect(() => {
     if (!latest) return
@@ -136,35 +148,20 @@ export function useDraftForm<Draft extends Content>({ action, member, id, button
     const next = JSON.parse(latest) as Content
     const current = read(form)
     const untouched = same(next, current) || Boolean(shown.current && same(shown.current, current))
-    const send = sent.current
-    const own = send && arrived(send, next)
-    if (untouched) fill(next)
-    else {
-      shown.current = null
-      if (own) setVersion(next.version)
-    }
-    if (!own || send.state !== 'unsure') return
-    send.state = 'saved'
+    shown.current = null
+    if (!untouched) return
+    fill(next)
+    const send = sends.get(key)
+    if (send?.state !== 'unsure' || !arrived(send, next)) return
     sends.delete(key)
-    setChanged(!untouched)
-    setAnswer(untouched ? null : { saved: send.content })
+    setAnswer(null)
   }, [latest, member])
-
-  // The stored version can be an earlier save from this form whose answer was lost. Then there is nothing to ask the member.
-  async function save(form: FormData, before?: Send) {
-    const result = await action(null, form)
-    const newer = result?.stored
-    while (newer && before && !same({ id, ...newer }, before.content)) before = before.state === 'unsure' ? before.before : undefined
-    if (!newer || !before) return result
-    form.set(ownField('version', member), newer.version)
-    return action(null, form)
-  }
 
   // Calling the action here, not through the form, leaves the fields exactly as typed.
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const content = read(event.currentTarget)
-    const sending = sends.get(key)
+    const sending = latestSend.current
     if (sending?.state === 'sending') {
       // A double click sends once. Anything newer has to wait for the answer, and the member is told so.
       if (same(sending.content, content)) return
@@ -177,9 +174,8 @@ export function useDraftForm<Draft extends Content>({ action, member, id, button
     // The address may still say that something earlier worked.
     if (window.location.search) window.history.replaceState(null, '', path)
     shown.current = null
-    const before = sent.current
-    const send: Send = { content, result: save(new FormData(event.currentTarget), before).catch(() => undefined), state: 'sending', before }
-    sent.current = send
+    const send: Send = { content, result: action(null, new FormData(event.currentTarget)).catch(() => undefined), state: 'sending', before: sends.get(key) }
+    latestSend.current = send
     sends.set(key, send)
     void follow(send)
   }

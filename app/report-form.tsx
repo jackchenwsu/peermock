@@ -5,11 +5,11 @@ import { ownField } from '@/lib/domain'
 import { reportBooking } from './actions'
 import { useDraftForm } from './draft-form'
 
-export function ReportForm({ member, id }: {member: string; id: string}) {
+export function ReportForm({ member, session, id }: {member: string; session: string; id: string}) {
   const section = useRef<HTMLDetailsElement>(null)
   const reason = useRef<HTMLTextAreaElement>(null)
   const { draft, form, message } = useDraftForm({
-    action: reportBooking, member, id, button: 'Submit report', done: 'Report submitted.',
+    action: reportBooking, member, session, id, button: 'Submit report', done: 'Report submitted.',
     onAnswer(saved) {
       // The member may have closed the section while sending, and must see what is not saved.
       section.current!.open = !saved

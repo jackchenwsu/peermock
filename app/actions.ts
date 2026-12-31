@@ -176,6 +176,8 @@ export async function cancelSlot(form: FormData) {
 
 // With stored, the draft was not saved because this newer feedback is.
 export type Rejected<Draft> = { error: string; draft: Draft; stored?: FeedbackDraft }
+// Saved feedback comes with its version. Null means a saved report.
+export type Answer<Draft> = Rejected<Draft> | { saved: string } | null
 
 function field(form: FormData, name: string) {
   const value = form.get(name)
@@ -194,7 +196,7 @@ function multiline(form: FormData, name: string) {
 // A duplicate report still returns its draft, so the member can add to it. So does feedback that would replace a newer version.
 async function respond<Draft>(
   form: FormData, owner: string | undefined, draft: Draft, signedOut: Messages['error'], done: Messages['done'], response: () => Parameters<typeof store.respond>[2],
-): Promise<Rejected<Draft> | null> {
+): Promise<Answer<Draft>> {
   // Next.js adds this header when its scripts send the form.
   const scripted = (await headers()).has('next-action')
   const actor = scripted ? await user() : await requireUser()
@@ -210,27 +212,26 @@ async function respond<Draft>(
     if (result === 'duplicate') {
       throw new InputError('This report was not saved again. We already have one from you with exactly this text. If you have something new to add, change the text first.')
     }
-    if (result !== 'saved') {
+    if (typeof result === 'object' && 'stored' in result) {
       // The browser may have kept a page with an older version than this one.
       revalidatePath(`/mock/${booking}`)
       // The member now sees the stored version, so sending the draft again may replace it.
-      return { error: newerFeedback, draft: { ...draft, version: result.version }, stored: result }
+      return { error: newerFeedback, draft: { ...draft, version: result.stored.version }, stored: result.stored }
     }
+    // After a rejection clears the address, the browser would otherwise reuse the page from an earlier save.
+    revalidatePath(`/mock/${booking}`)
+    // A redirect makes Next.js rebuild the page, which would drop everything typed since. The form shows the message itself.
+    if (scripted) return result === 'saved' ? null : result
   } catch (error) {
     if (error instanceof InputError) return { error: error.message, draft }
     throw error
   }
-  const path = `/mock/${id(form)}`
-  // After a rejection clears the address, the browser would otherwise reuse the page from an earlier save.
-  revalidatePath(path)
-  // A redirect makes Next.js rebuild the page, which would drop everything typed since. The form shows the message itself.
-  if (scripted) return null
-  flash(path, 'done', done)
+  flash(`/mock/${id(form)}`, 'done', done)
 }
 
 export type FeedbackDraft = store.Feedback
 
-export async function saveFeedback(_previous: Rejected<FeedbackDraft> | null, form: FormData) {
+export async function saveFeedback(_previous: Answer<FeedbackDraft>, form: FormData) {
   const owner = takeOwnFields(form)
   const draft = { outcome: field(form, 'outcome'), note: multiline(form, 'note'), version: field(form, 'version') }
   return respond(form, owner, draft, 'You’re signed out. Sign in again in another tab, then save here.', 'Feedback saved.', () => {
@@ -241,7 +242,7 @@ export async function saveFeedback(_previous: Rejected<FeedbackDraft> | null, fo
 
 export type ReportDraft = { reason: string }
 
-export async function reportBooking(_previous: Rejected<ReportDraft> | null, form: FormData) {
+export async function reportBooking(_previous: Answer<ReportDraft>, form: FormData) {
   const owner = takeOwnFields(form)
   const draft = { reason: multiline(form, 'reason') }
   return respond(form, owner, draft, 'You’re signed out. Sign in again in another tab, then submit here.', 'Report submitted.', () => (

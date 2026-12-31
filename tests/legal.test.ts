@@ -13,7 +13,7 @@ const headers = require('next/headers')
 const count = (html: string, path: string) => html.split(`href="${path}"`).length - 1
 
 function signedOut(t: TestContext, jar: Record<string, string> = {}) {
-  t.mock.method(headers, 'cookies', async () => ({ get: (name: string) => jar[name] && { name, value: jar[name] } }))
+  t.mock.method(headers, 'cookies', async () => ({ get: (name: string) => jar[name] && { name, value: jar[name] }, getAll: () => [] }))
 }
 
 test('the home page links to the privacy policy and the terms', () => {

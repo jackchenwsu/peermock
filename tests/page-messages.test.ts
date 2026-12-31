@@ -165,7 +165,7 @@ for (const [name, run, path, cases] of [
   ['rotating the invite code', actions.rotateInvite, '/admin', [[{}, 'Invite code rotated.', {}, 'success']]],
   ['saving feedback without scripts', feedback, `/mock/${booking}`, [
     [{ id: booking, outcome: 'completed' }, 'You can leave feedback after the session ends.', { rows: { 'end as partner': [{ ended: false }] } }],
-    [{ id: booking, outcome: 'completed' }, 'Feedback saved.', { rows: { 'end as partner': [{ ended: true }] } }, 'success'],
+    [{ id: booking, outcome: 'completed' }, 'Feedback saved.', { rows: { 'end as partner': [{ ended: true }], 'insert into peermock.feedback': [{}] } }, 'success'],
   ]],
   ['sending a report without scripts', report, `/mock/${booking}`, [
     [{ id: booking, reason: 'No link.' }, 'This report was not saved. We already have an earlier report from you for this session, so we can’t add another right now.',
