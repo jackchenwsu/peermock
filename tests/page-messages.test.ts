@@ -99,7 +99,7 @@ const contact = (about: string) => `For ${about}, <a href="https://github.com/ja
 const permission = 'You don’t have permission to perform this action.'
 const missing = 'Record not found.'
 const conflict = 'You already have a session or booking at this time.'
-const outdated = 'This page is out of date, so nothing was saved. Copy what you wrote, reload the page and enter it again.'
+const outdated = 'That page was out of date, so nothing was saved. Make your changes again on this page.'
 const started = 'This session has started, was canceled, or doesn’t belong to you.'
 const claimable = (host_id: string) => ({ 'b.guest_id from peermock.slots s\n      join': [{ id, host_id, starts_at: new Date() }] })
 const cancelable = (row: Row) => ({ 'select s.id,s.host_id,b.id as booking_id': [{ id, ...row }] })

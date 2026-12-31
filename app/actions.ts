@@ -38,13 +38,17 @@ function takeOwnFields(form: FormData) {
   return owner
 }
 
-const outdated = 'This page is out of date, so nothing was saved. Copy what you wrote, reload the page and enter it again.'
+// The first is for a form that stays on screen with its text, the second for the new page that replaces it.
+const outdated = {
+  kept: 'This page is out of date, so nothing was saved. Copy what you wrote, reload the page and enter it again.',
+  replaced: 'That page was out of date, so nothing was saved. Make your changes again on this page.',
+} as const
 
 // The signed-in member, if the form is theirs. Otherwise nothing is saved and they get their own page.
 async function requireOwner(form: FormData, path: string) {
   const actor = await requireUser()
   const owner = takeOwnFields(form)
-  if (!owner) flash(path, 'error', outdated)
+  if (!owner) flash(path, 'error', outdated.replaced)
   if (owner !== actor.id) redirect(path)
   return actor
 }
@@ -204,11 +208,11 @@ async function respond<Draft>(
   const mine = owner === actor?.id
   // Without scripts, the page comes back as the signed-in member's own.
   if (!mine && !scripted) {
-    if (!owner) flash(`/mock/${id(form)}`, 'error', outdated)
+    if (!owner) flash(`/mock/${id(form)}`, 'error', outdated.replaced)
     return null
   }
   try {
-    if (!owner) throw new InputError(outdated)
+    if (!owner) throw new InputError(outdated.kept)
     if (!actor || !mine) throw new InputError(signedOut)
     const booking = id(form)
     const values = response()
