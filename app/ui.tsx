@@ -1,4 +1,5 @@
 import { profileTaken } from '@/lib/page-messages'
+import { MemberGuard } from './member-guard'
 import { PrivateReport } from './private-report'
 import Link from 'next/link'
 
@@ -14,10 +15,11 @@ export function Notice({ error, done }: {error?: string; done?: string}) {
   return null
 }
 
-export function Frame({ children, signedIn = false, member = false, admin = false }: {
-  children: React.ReactNode; signedIn?: boolean; member?: boolean; admin?: boolean
+// `signedIn` is the ID of the member the page was made for.
+export function Frame({ children, signedIn, member = false, admin = false }: {
+  children: React.ReactNode; signedIn?: string; member?: boolean; admin?: boolean
 }) {
-  return <>
+  const page = <>
     <a className="skip-link" href="#main-content">Skip to main content</a>
     <header className="header"><div className="shell nav">
       <Link className="brand" href={signedIn ? '/community' : '/'}><span className="brand-icon" aria-hidden="true">↗</span>PeerMock</Link>
@@ -34,4 +36,5 @@ export function Frame({ children, signedIn = false, member = false, admin = fals
       {!signedIn && <nav className="legal-links" aria-label="Privacy and terms"><Link href="/privacy">Privacy policy</Link><Link href="/terms">Terms of service</Link></nav>}
     </div></footer>
   </>
+  return signedIn ? <MemberGuard member={signedIn}>{page}</MemberGuard> : page
 }

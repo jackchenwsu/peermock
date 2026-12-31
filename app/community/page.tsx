@@ -120,7 +120,7 @@ export default async function Community({ searchParams }: {searchParams: Search}
       </article>)}</div>
     </section>
   }
-  return <Frame signedIn member={active} admin={active && current?.admin}>
+  return <Frame signedIn={actor.id} member={active} admin={active && current?.admin}>
     {active && <div className="subnav"><Link href="/community?tab=profile">Member profile</Link></div>}
     <Notice {...notice} />{content}
   </Frame>

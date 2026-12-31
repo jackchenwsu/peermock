@@ -58,7 +58,8 @@ function setup(t: TestContext, { signedIn = true, available = true, ended = true
 
 function draft(note: string, outcome = 'completed') {
   const form = new FormData()
-  for (const [name, value] of Object.entries({ id: booking, outcome, note })) form.set(name, value)
+  form.set('id', booking)
+  for (const [name, value] of Object.entries({ outcome, note })) form.set(ownField(name, actor.id), value)
   return form
 }
 
@@ -132,7 +133,7 @@ test('keeps the typed note, outcome and count on screen with the error', async (
 function report(reason: string) {
   const form = new FormData()
   form.set('id', booking)
-  form.set('reason', reason)
+  form.set(ownField('reason', actor.id), reason)
   return form
 }
 
@@ -174,6 +175,21 @@ for (const scripted of [true, false]) {
     }
   })
 }
+
+test('a session form that names no member is not saved, and its text stays in the form', async (t) => {
+  const saved = setup(t)
+  for (const [run, fields] of [
+    [saveFeedback, { outcome: 'no_show', note: 'Clear plan.' }],
+    [reportBooking, { reason: 'No link.' }],
+  ] as const) {
+    const form = new FormData()
+    for (const [name, value] of Object.entries({ id: booking, ...fields })) form.set(name, value)
+    assert.deepEqual(await run(null, form), {
+      error: 'This page is out of date, so nothing was saved. Copy what you wrote, reload the page and enter it again.', draft: fields,
+    })
+  }
+  assert.deepEqual(saved, [])
+})
 
 for (const [name, options, reason, error] of [
   ['over the limit', {}, `${fullReason}d`, reasonLength],
