@@ -46,9 +46,12 @@ export type Detail = Pick<Booking, 'id' | 'host_id' | 'kind' | 'topic' | 'starts
   meeting_url: string
   outcome: string | null
   note: string | null
+  version: string | null
   partner_outcome: string | null
   partner_note: string | null
 }
+
+export type Feedback = { outcome: string; note: string; version: string }
 
 export async function member(actor: string, client: PoolClient | ReturnType<typeof db> = db()) {
   return (await client.query<Member>('select * from peermock.members where id=$1', [actor])).rows[0]
@@ -251,7 +254,7 @@ export async function bookingDetail(actor: string, bookingId: string) {
   return (await db().query<Detail>(`
     select s.id,s.host_id,s.kind,s.topic,s.starts_at,s.meeting_url,b.id as booking_id,
       p.nickname as partner,p.company,p.title,p.approved_at,
-      f.outcome,f.note,pf.outcome as partner_outcome,pf.note as partner_note
+      f.outcome,f.note,f.xmin::text as version,pf.outcome as partner_outcome,pf.note as partner_note
     from peermock.bookings b
     join peermock.slots s on s.id=b.slot_id
     join peermock.members a on a.id=$1 and a.approved_at is not null and not a.suspended
@@ -275,9 +278,11 @@ export async function canceledBooking(actor: string, bookingId: string) {
 }
 
 // 'duplicate' means that nothing was written because this member already sent the same report.
+// Feedback comes with the version its author last saw, or '' for none. PostgreSQL gives a row a new xmin at every write.
+// If the stored feedback has changed since, nothing is written and the stored feedback is returned.
 export async function respond(
-  actor: string, bookingId: string, response: {reason: string} | {outcome: string; note: string},
-): Promise<'saved' | 'duplicate'> {
+  actor: string, bookingId: string, response: {reason: string} | Feedback,
+): Promise<'saved' | 'duplicate' | Feedback> {
   return transaction(async (client) => {
     await requireMember(actor, client)
     const { rows: [booking] } = await client.query<{ partner: string; ended: boolean }>(`
@@ -300,6 +305,14 @@ export async function respond(
       throw new InputError('This report was not saved. We already have an earlier report from you for this session, so we can’t add another right now.')
     }
     if (!booking.ended) throw new InputError('You can leave feedback after the session ends.')
+    // The lock that every transaction takes first keeps another save from coming between this check and the write.
+    const { rows: [stored] } = await client.query<Feedback>(`
+      select outcome,note,xmin::text as version from peermock.feedback where booking_id=$1 and author_id=$2
+    `, [bookingId, actor])
+    if (stored && stored.version !== response.version) {
+      // The same content again is a retry of a save whose answer was lost.
+      return stored.outcome === response.outcome && stored.note === response.note ? 'saved' : stored
+    }
     await client.query(`
       insert into peermock.feedback (booking_id,author_id,outcome,note) values ($1,$2,$3,$4)
       on conflict (booking_id,author_id) do update set outcome=excluded.outcome,note=excluded.note

@@ -104,7 +104,7 @@ test('the page describes the note with the guidance and counter, not the report,
   assert.ok(!report.includes(guidance) && !report.includes('aria-describedby'))
   assert.ok(!/aria-live|role=/.test(feedback))
   const names = (form: string) => [...form.matchAll(/ name="([^"]+)"/g)].map((match) => match[1])
-  assert.deepEqual(names(feedback), ['id', 'outcome', 'note'])
+  assert.deepEqual(names(feedback), ['id', 'version', 'outcome', 'note'])
   assert.deepEqual(names(report), ['id', 'reason'])
   assert.ok(report.includes('<textarea name="reason" minLength="4" maxLength="600" required=""></textarea>'))
 })

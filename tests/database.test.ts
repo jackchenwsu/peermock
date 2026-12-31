@@ -121,7 +121,7 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
 
     const second = await publishAgain()
     const replacement = await store.claim(loser, second)
-    await assert.rejects(store.respond(loser, replacement, {outcome:'completed', note:''}), /after the session ends/)
+    await assert.rejects(store.respond(loser, replacement, {outcome:'completed', note:'', version:''}), /after the session ends/)
     await store.respond(loser, replacement, {reason:'Possible profile impersonation'})
     assert.equal((await store.adminData(reviewer)).reports.length, 1)
     await store.suspend(reviewer, loser)
@@ -138,8 +138,8 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
     const extra = (await store.openSlots(winner, [])).find(({ id }) => id !== slotId)!
     const confirmation = await store.claim(winner, extra.id)
     await admin.query("update peermock.slots set starts_at=now()-interval '2 hours' where id=$1", [extra.id])
-    await store.respond(winner, confirmation, {outcome:'completed', note:'Good complexity explanation.'})
-    await store.respond(host, confirmation, {outcome:'completed', note:'Practice more examples.'})
+    await store.respond(winner, confirmation, {outcome:'completed', note:'Good complexity explanation.', version:''})
+    await store.respond(host, confirmation, {outcome:'completed', note:'Practice more examples.', version:''})
     assert.equal((await store.bookingDetail(host, confirmation)).partner_note, 'Good complexity explanation.')
     assert.equal(await store.bookingDetail(outsider, confirmation), undefined)
     assert.equal((await store.adminData(reviewer)).metrics.completed, 1)
@@ -486,7 +486,7 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
       await expectSeen(booking, [[owner, 'closed'], [guest, 'canceled'], [next, '404']])
       for (const participant of [owner, guest]) {
         await assert.rejects(store.respond(participant, booking, { reason: 'No link' }), /no longer available/)
-        await assert.rejects(store.respond(participant, booking, { outcome: 'completed', note: '' }), /no longer available/)
+        await assert.rejects(store.respond(participant, booking, { outcome: 'completed', note: '', version: '' }), /no longer available/)
       }
       await admin.query("update peermock.slots set starts_at=now()-interval '2 hours' where id=$1", [id])
       await expectSeen(booking, [[owner, 'closed'], [guest, 'canceled'], [next, '404']])
@@ -646,6 +646,46 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
     }
     assert.equal(await send('No link', partner), 'saved')
     assert.equal((await stored()).length, 4)
+  })
+
+  await t.test('feedback is replaced only by its author’s save that started from the stored version', async (t) => {
+    const [host, guest] = await pair()
+    const booking = await pastBooking(host, guest)
+    const save = (note: string, version: string, actor = guest) => store.respond(actor, booking, { outcome: 'completed', note, version })
+    const seen = async (actor = guest) => {
+      const { outcome, note, version } = await store.bookingDetail(actor, booking)
+      return { outcome, note, version }
+    }
+    assert.deepEqual(await seen(), { outcome: null, note: null, version: null })
+    assert.equal(await save('First', ''), 'saved')
+    const first = await seen()
+    assert.deepEqual([first.outcome, first.note], ['completed', 'First'])
+    assert.ok(first.version)
+
+    // A retry after a lost answer still has the old version. It is not a conflict, and it writes nothing.
+    assert.equal(await save('First', ''), 'saved')
+    assert.deepEqual(await seen(), first)
+    assert.deepEqual(await save('Other', ''), first)
+    assert.deepEqual(await store.respond(guest, booking, { outcome: 'no_show', note: 'First', version: '' }), first)
+    assert.deepEqual(await seen(), first)
+
+    // A late request from before "First" was saved again must not count as newer.
+    assert.equal(await save('First', first.version!), 'saved')
+    const again = await seen()
+    assert.notEqual(again.version, first.version)
+    assert.deepEqual(await save('Late', first.version!), again)
+    assert.deepEqual(await seen(), again)
+
+    // The partner's own feedback is separate.
+    assert.equal(await save('From the host', '', host), 'saved')
+    assert.deepEqual(await seen(), again)
+
+    await t.test('also when two saves arrive together', async () => {
+      const results = await Promise.all([save('Tab one', again.version!), save('Tab two', again.version!)])
+      const now = await seen()
+      assert.deepEqual(results.filter((result) => result !== 'saved'), [now])
+      assert.equal(now.note, results[0] === 'saved' ? 'Tab one' : 'Tab two')
+    })
   })
 
   await t.test('admins can page through every open report in a stable order', async (t) => {

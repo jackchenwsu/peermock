@@ -3,6 +3,8 @@ import type { loginDone, loginErrors } from './login-messages'
 // The page adds a link for help after this message. The link is never part of the address.
 export const profileTaken = 'That profile cannot be linked.'
 
+export const newerFeedback = 'This was not saved. You already have different feedback saved for this session. Press “Save feedback” again to replace it, or use the saved version.'
+
 // Every message the community, admin and session pages can show. The address selects one.
 // InputError, text() and flash() only accept messages listed here or in login-messages, so typecheck finds a missing one.
 const errors = [
@@ -39,6 +41,7 @@ const errors = [
   'This session changed since you opened the page. Check the details and confirm again.',
   'This booking is no longer available.',
   'You can leave feedback after the session ends.',
+  newerFeedback,
   'This report was not saved again. We already have one from you with exactly this text. If you have something new to add, change the text first.',
   'This report was not saved. We already have an earlier report from you for this session, so we can’t add another right now.',
   'This account cannot be suspended.',
