@@ -29,6 +29,8 @@ const errors = [
   'You don’t have permission to perform this action.',
   'You’re signed out. Sign in again in another tab, then save here.',
   'You’re signed out. Sign in again in another tab, then submit here.',
+  'This page is out of date, so nothing was saved. Copy what you wrote, reload the page and enter it again.',
+  'That page was out of date, so nothing was saved. Make your changes again on this page.',
   'This member account is suspended.',
   'That invite code is invalid or has been rotated. Enter the current code.',
   'You already have an application under review.',

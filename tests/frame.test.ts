@@ -6,7 +6,7 @@ import { Frame } from '../app/ui'
 
 for (const signedIn of [false, true]) {
   test(`${signedIn ? 'signed in' : 'signed out'}: every framed page links to public feedback`, () => {
-    const html = renderToStaticMarkup(createElement(Frame, { signedIn, member: signedIn, children: 'Page' }))
+    const html = renderToStaticMarkup(createElement(Frame, { signedIn: signedIn ? 'member' : undefined, member: signedIn, children: 'Page' }))
     const [, attributes] = html.match(/<a ([^>]*)>Send feedback<\/a>/) ?? assert.fail('Expected a Send feedback link')
     const attribute = (name: string) => attributes.match(new RegExp(`(?:^| )${name}="([^"]*)"`))?.[1]
     assert.equal(attribute('href'), 'https://github.com/jackchenwsu/peermock/discussions')

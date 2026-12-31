@@ -11,7 +11,7 @@ const headers = require('next/headers')
 
 for (const mode of ['join', 'login'] as const) {
   test(`${mode}: text typed on one step does not carry over to the other`, async (t) => {
-    t.mock.method(headers, 'cookies', async () => ({ get: () => ({ name: 'pm_email', value: 'new@example.test' }), getAll: () => [] }))
+    t.mock.method(headers, 'cookies', async () => ({ get: () => ({ name: 'pm_email', value: 'new@example.test' }) }))
     const container = installDom()
     const root = createRoot(container as never)
     t.after(() => root.unmount())

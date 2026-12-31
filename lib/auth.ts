@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation'
 import { cache } from 'react'
 import { db } from './db'
 import { loginPath, returnSession } from './domain'
-import { sessionCookies, sessionId } from './session'
+import { sessionCookies } from './session'
 import { member } from './store'
 
 // For signing in, where cookies can be written.
@@ -22,28 +22,26 @@ export async function auth() {
   return client
 }
 
-export const user = cache(async () => {
+// `failed` means that Supabase could not tell whether the session is still valid.
+export const currentUser = cache(async () => {
   const jar = await cookies()
-  if (!jar.getAll().some(({ name }) => name.startsWith('sb-'))) return null
-  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) return null
+  if (!jar.getAll().some(({ name }) => name.startsWith('sb-'))) return { user: null, failed: false }
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) return { user: null, failed: false }
   // Only proxy stores a refreshed session.
   const client = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, {
     cookies: { getAll: () => jar.getAll(), setAll() {} },
   })
-  const { data } = await client.auth.getUser()
-  return data.user
+  const { data, error } = await client.auth.getUser()
+  const refused = error?.status && error.status >= 400 && error.status < 500 && error.status !== 429
+  return { user: data.user, failed: Boolean(error && !refused) }
 })
+
+export const user = async () => (await currentUser()).user
 
 export async function requireUser(session?: string) {
   const current = await user()
   if (!current) redirect(loginPath('login', undefined, session))
   return current
-}
-
-// Tells this sign-in from any other, also by the same member. The browser gets no part of the session itself.
-export async function signInMark(member: string) {
-  const session = await sessionId((await cookies()).getAll())
-  return createHash('sha256').update(`${member} ${session}`).digest('hex').slice(0, 16)
 }
 
 // Where a finished sign-in leads. The session page decides what a member sees there.

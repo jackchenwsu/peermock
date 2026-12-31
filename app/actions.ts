@@ -26,7 +26,7 @@ async function perform<T>(path: string, run: () => Promise<T>) {
 }
 
 // Gives the fields named with ownField their plain names, and returns the member they belong to.
-// A page opened before those names were introduced has only plain ones.
+// A page opened before those names were introduced has only plain ones, so nobody can tell whose text it holds.
 function takeOwnFields(form: FormData) {
   let owner: string | undefined
   for (const [name, value] of [...form]) {
@@ -38,10 +38,18 @@ function takeOwnFields(form: FormData) {
   return owner
 }
 
+// The first is for a form that stays on screen with its text, the second for the new page that replaces it.
+const outdated = {
+  kept: 'This page is out of date, so nothing was saved. Copy what you wrote, reload the page and enter it again.',
+  replaced: 'That page was out of date, so nothing was saved. Make your changes again on this page.',
+} as const
+
 // The signed-in member, if the form is theirs. Otherwise nothing is saved and they get their own page.
 async function requireOwner(form: FormData, path: string) {
   const actor = await requireUser()
-  if ((takeOwnFields(form) ?? actor.id) !== actor.id) redirect(path)
+  const owner = takeOwnFields(form)
+  if (!owner) flash(path, 'error', outdated.replaced)
+  if (owner !== actor.id) redirect(path)
   return actor
 }
 
@@ -200,10 +208,14 @@ async function respond<Draft>(
   // Next.js adds this header when its scripts send the form.
   const scripted = (await headers()).has('next-action')
   const actor = scripted ? await user() : await requireUser()
-  const mine = !owner || owner === actor?.id
+  const mine = owner === actor?.id
   // Without scripts, the page comes back as the signed-in member's own.
-  if (!mine && !scripted) return null
+  if (!mine && !scripted) {
+    if (!owner) flash(`/mock/${id(form)}`, 'error', outdated.replaced)
+    return null
+  }
   try {
+    if (!owner) throw new InputError(outdated.kept)
     if (!actor || !mine) throw new InputError(signedOut)
     const booking = id(form)
     const values = response()

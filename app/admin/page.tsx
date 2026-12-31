@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { cookies } from 'next/headers'
-import { requireUser, signInMark } from '@/lib/auth'
+import { requireUser } from '@/lib/auth'
 import { ownField, pageNumber } from '@/lib/domain'
 import { pageNotice } from '@/lib/page-messages'
 import { adminData, member } from '@/lib/store'
@@ -21,7 +21,7 @@ export default async function Admin({ searchParams }: {searchParams: Search}) {
   const prefix = `${actor.id}:`
   const invite = jar.get('pm_new_invite')?.value
   const rate = (number: number, total: number) => total ? `${Math.round(number / total * 100)}%` : 'N/A'
-  return <Frame session={await signInMark(actor.id)} signedIn member admin>
+  return <Frame signedIn={actor.id} member admin>
     <h1>Community admin</h1><Notice {...pageNotice(query)} />
     <section className="panel section-gap">
       <h2>Community invite code</h2><p>Rotating the code invalidates the previous one. New applicants will need the latest code.</p>

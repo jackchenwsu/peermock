@@ -5,7 +5,7 @@ import type { Answer, Rejected } from './actions'
 import { ownField } from '@/lib/domain'
 import type { Messages } from '@/lib/page-messages'
 import { showDone } from './page-notice'
-import { onSignInEnd } from './sign-in-mark'
+import { onSignInEnd } from './member-guard'
 
 const unconfirmed = 'We couldn’t confirm that this was saved. What you wrote is still here. Check your connection and try again.'
 
@@ -46,10 +46,9 @@ type Status = { error: string; stored?: Content } | { saved: Content } | { waiti
 // and nothing outside the form is rebuilt, so unsaved text in the other form stays too.
 // Its fields set suppressHydrationWarning, because browser extensions change them before React starts.
 // That covers only a field's own attributes, not the elements around it.
-export function useDraftForm<Draft extends Content>({ action, member, session, id, button, done, stored, onAnswer }: {
+export function useDraftForm<Draft extends Content>({ action, member, id, button, done, stored, onAnswer }: {
   action: (previous: Answer<Draft>, form: FormData) => Promise<Answer<Draft>>
   member: string
-  session: string
   id: string
   button: string
   done: Messages['done']
@@ -59,7 +58,7 @@ export function useDraftForm<Draft extends Content>({ action, member, session, i
   onAnswer?: (saved: boolean) => void
 }) {
   const path = `/mock/${id}`
-  const key = `${member} ${session} ${id} ${button}`
+  const key = `${member} ${id} ${button}`
   // Only for a form posted without JavaScript. It posts to this path, and the page comes back with the rejected draft in it.
   const [posted, post] = useActionState(action, null, path)
   const rejected = posted && 'error' in posted ? posted : null

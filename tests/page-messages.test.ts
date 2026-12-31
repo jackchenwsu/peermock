@@ -85,6 +85,8 @@ async function shows(run: (form: FormData) => Promise<unknown>, fields: Record<s
   return html
 }
 
+// Fields a member can edit, as the pages name them.
+const own = (fields: Record<string, string>) => Object.fromEntries(Object.entries(fields).map(([name, value]) => [ownField(name, actor.id), value]))
 const profile = { nickname: 'Alex', linkedin: 'https://www.linkedin.com/in/fictional-alex', company: 'Example Labs', title: 'Engineer' }
 const slot = { kind: 'Coding', startsAt: new Date(Date.now() + 24 * hour).toISOString(), topic: 'Trees', meeting: 'https://meet.example.test/trees' }
 const long = 'a'.repeat(601)
@@ -97,6 +99,7 @@ const contact = (about: string) => `For ${about}, <a href="https://github.com/ja
 const permission = 'You don’t have permission to perform this action.'
 const missing = 'Record not found.'
 const conflict = 'You already have a session or booking at this time.'
+const outdated = 'That page was out of date, so nothing was saved. Make your changes again on this page.'
 const started = 'This session has started, was canceled, or doesn’t belong to you.'
 const claimable = (host_id: string) => ({ 'b.guest_id from peermock.slots s\n      join': [{ id, host_id, starts_at: new Date() }] })
 const cancelable = (row: Row) => ({ 'select s.id,s.host_id,b.id as booking_id': [{ id, ...row }] })
@@ -152,9 +155,9 @@ for (const [name, run, path, cases] of [
   ['reviewing an application', actions.reviewApplication, '/admin', [
     [{ id, decision: 'approve', reason: long }, 'notes must be between 0 and 600 characters.'],
     [{ id, decision: 'changes', reason: 'a' }, 'notes must be between 4 and 600 characters.'],
-    [{ decision: 'approve' }, missing],
-    [{ id, decision: 'approve' }, 'This application has already been handled or the account is suspended.'],
-    [{ id, decision: 'approve' }, 'Application updated.', { rows: { 'select a.* from peermock.applications': [{ member_id: id }] } }, 'success'],
+    [{ decision: 'approve', reason: '' }, missing],
+    [{ id, decision: 'approve', reason: '' }, 'This application has already been handled or the account is suspended.'],
+    [{ id, decision: 'approve', reason: '' }, 'Application updated.', { rows: { 'select a.* from peermock.applications': [{ member_id: id }] } }, 'success'],
   ]],
   ['handling a report on a later page', actions.moderate, '/admin?reports=2', [
     [{ page: '2', id, decision: 'other' }, 'Invalid action.'],
@@ -176,7 +179,9 @@ for (const [name, run, path, cases] of [
   test(`every message appears after ${name}`, async (t) => {
     for (const [fields, message, state, kind] of cases) {
       setup(t, state)
-      await shows(run, fields, path, message, kind)
+      const { id, decision, admin, page, subject, booking, ...edited } = fields
+      const fixed = Object.fromEntries(Object.entries({ id, decision, admin, page, subject, booking }).filter(([, value]) => value))
+      await shows(run, { ...fixed, ...own(edited) }, path, message, kind)
     }
   })
 }
@@ -213,10 +218,37 @@ test('a form is saved for the member it was shown to, and for nobody else', asyn
   }
 })
 
+test('a form that names no member is not saved, and says what to do', async (t) => {
+  for (const [run, fields, path] of [
+    [actions.submitProfile, profile, '/community?tab=profile'],
+    [actions.publishSlot, slot, '/community?tab=publish'],
+    [actions.reviewApplication, { id, decision: 'approve', reason: 'Clear.' }, '/admin'],
+    [feedback, { id: booking, outcome: 'completed', note: 'Thanks.' }, `/mock/${booking}`],
+    [report, { id: booking, reason: 'No link.' }, `/mock/${booking}`],
+  ] as [(form: FormData) => Promise<unknown>, Record<string, string>, string][]) {
+    setup(t, { rows: { 'end as partner': [{ ended: true }], 'select a.* from peermock.applications': [{ member_id: id }] } })
+    const form = new FormData()
+    for (const [name, value] of Object.entries(fields)) form.set(name, value)
+    const { connect } = Pool.prototype
+    // Every save starts a transaction on its own connection.
+    Object.assign(Pool.prototype, { connect: () => assert.fail('Expected nothing to be saved') })
+    try {
+      await assert.rejects(run(form), (redirect: { digest?: string }) => {
+        const [address, message] = String(redirect.digest).split(';')[2].split(/[?&]error=/)
+        assert.deepEqual([address, decodeURIComponent(message)], [path, outdated])
+        return true
+      })
+    } finally {
+      Object.assign(Pool.prototype, { connect })
+    }
+    assert.deepEqual(notices(await page(`${path}${path.includes('?') ? '&' : '?'}error=${encodeURIComponent(outdated)}`)), [`<p class="notice error" role="alert">${outdated}</p>`])
+  }
+})
+
 test('an applicant whose saved invite is rejected can enter another', async (t) => {
   setup(t, { member: null, invited: true })
   assert.ok(!(await page('/community')).includes('name="invite.'))
-  const html = await shows(actions.submitProfile, profile, '/community?tab=profile',
+  const html = await shows(actions.submitProfile, own(profile), '/community?tab=profile',
     'That invite code is invalid or has been rotated. Enter the current code.')
   assert.ok(html.includes('name="invite.'))
 })

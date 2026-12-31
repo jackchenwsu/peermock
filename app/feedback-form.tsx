@@ -6,9 +6,9 @@ import { saveFeedback, type FeedbackDraft } from './actions'
 import { useDraftForm } from './draft-form'
 import { NoteField } from './note-field'
 
-export function FeedbackForm({ member, session, id, outcome, note, version }: {member: string; session: string; id: string} & FeedbackDraft) {
+export function FeedbackForm({ member, id, outcome, note, version }: {member: string; id: string} & FeedbackDraft) {
   const { draft, form, message, newer, use } = useDraftForm({
-    action: saveFeedback, member, session, id, button: 'Save feedback', done: 'Feedback saved.', stored: { outcome, note, version },
+    action: saveFeedback, member, id, button: 'Save feedback', done: 'Feedback saved.', stored: { outcome, note, version },
   })
   // Fixed from the start. When the page refreshes, useDraftForm decides whether the fields change.
   const [shown] = useState(draft ?? { outcome, note, version })

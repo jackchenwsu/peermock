@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { requireUser, signInMark } from '@/lib/auth'
+import { requireUser } from '@/lib/auth'
 import { isId } from '@/lib/domain'
 import { bookingDetail, canceledBooking } from '@/lib/store'
 import { FeedbackForm } from '../../feedback-form'
@@ -13,11 +13,11 @@ export default async function MockPage({ params }: {params: Promise<{id: string}
   const { id } = await params
   const actor = await requireUser(id)
   if (!isId(id)) notFound()
-  const [booking, session] = await Promise.all([bookingDetail(actor.id, id), signInMark(actor.id)])
+  const booking = await bookingDetail(actor.id, id)
   if (!booking) {
     const canceled = await canceledBooking(actor.id, id)
     if (!canceled) notFound()
-    return <Frame session={session} signedIn member><section className="narrow">
+    return <Frame signedIn={actor.id} member><section className="narrow">
       <h1>Session canceled</h1>
       <p>{!canceled.hosting ? 'This session was canceled, so this link no longer works.'
         : canceled.closed ? 'The booking was canceled, so this session is closed. You can publish a new session with a new meeting link.'
@@ -27,7 +27,7 @@ export default async function MockPage({ params }: {params: Promise<{id: string}
   }
 
   const ended = booking.starts_at.getTime() + 3600000 <= Date.now()
-  return <Frame session={session} signedIn member><section className="narrow">
+  return <Frame signedIn={actor.id} member><section className="narrow">
     <div className="subnav"><Link href="/community?tab=mine">Back to my sessions</Link></div>
     <h1>{booking.kind}</h1>
     <PageNotice />
@@ -46,8 +46,8 @@ export default async function MockPage({ params }: {params: Promise<{id: string}
       <h2>Interview feedback</h2>
       {booking.outcome === 'completed' && booking.partner_outcome === 'completed' && <p className="trust">Both partners marked this session complete</p>}
       {booking.partner_note && <div className="notice"><strong>Feedback from your partner</strong><p className="preserve">{booking.partner_note}</p></div>}
-      <FeedbackForm member={actor.id} session={session} id={id} outcome={booking.outcome ?? ''} note={booking.note ?? ''} version={booking.version ?? '0'} />
+      <FeedbackForm member={actor.id} id={id} outcome={booking.outcome ?? ''} note={booking.note ?? ''} version={booking.version ?? '0'} />
     </div>}
-    <ReportForm member={actor.id} session={session} id={id} />
+    <ReportForm member={actor.id} id={id} />
   </section></Frame>
 }

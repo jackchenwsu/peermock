@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { cookies } from 'next/headers'
-import { requireUser, signInMark } from '@/lib/auth'
+import { requireUser } from '@/lib/auth'
 import { inviteFor, kinds, ownField } from '@/lib/domain'
 import { pageNotice } from '@/lib/page-messages'
 import { latestApplication, member, myBookings, openSlots, type Application, type Booking, type Member } from '@/lib/store'
@@ -120,7 +120,7 @@ export default async function Community({ searchParams }: {searchParams: Search}
       </article>)}</div>
     </section>
   }
-  return <Frame session={await signInMark(actor.id)} signedIn member={active} admin={active && current?.admin}>
+  return <Frame signedIn={actor.id} member={active} admin={active && current?.admin}>
     {active && <div className="subnav"><Link href="/community?tab=profile">Member profile</Link></div>}
     <Notice {...notice} />{content}
   </Frame>

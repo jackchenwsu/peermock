@@ -7,5 +7,9 @@ export const metadata: Metadata = {
 }
 
 export default function Layout({ children }: { children: React.ReactNode }) {
-  return <html lang="en"><body>{children}</body></html>
+  return <html lang="en"><body>
+    {/* Hides a signed-in page the browser keeps for Back or Forward. MemberGuard shows it again. Here because a page can be left before its other scripts load. */}
+    <script dangerouslySetInnerHTML={{ __html: "addEventListener('pagehide',()=>{document.documentElement.dataset.left=''})" }} />
+    {children}
+  </body></html>
 }

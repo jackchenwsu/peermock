@@ -122,7 +122,7 @@ test('only a form on this site can sign a member out', async (t) => {
 })
 
 test('the sign-out button is a plain form', () => {
-  const html = renderToStaticMarkup(createElement(Frame, { signedIn: true, children: 'Page' }))
+  const html = renderToStaticMarkup(createElement(Frame, { signedIn: 'member', children: 'Page' }))
   assert.match(html, /<form action="\/auth\/sign-out" method="post"><button[^>]*>Sign out<\/button><\/form>/)
 })
 

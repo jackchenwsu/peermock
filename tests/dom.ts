@@ -151,7 +151,7 @@ export function installDom() {
     location: { search: '' }, history: { pushState() {}, replaceState() {} }, scrollTo() {},
   }
   Object.assign(document, { defaultView: window })
-  // An open channel keeps the test running. The auth client and the sign-in mark open one when there is a window.
+  // An open channel keeps the test running. The auth client and the member guard open one when there is a window.
   Reflect.deleteProperty(globalThis, 'BroadcastChannel')
   Object.assign(globalThis, { window, self: window, document, FormData: FormDataOfForm })
   return new Element('DIV')
