@@ -5,13 +5,19 @@ import { kinds, localStart } from '@/lib/domain'
 import { publishSlot } from './actions'
 
 const time = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'short' } as const
-const dateTime = { year: 'numeric', month: 'short', day: 'numeric', weekday: 'short', ...time } as const
+const date = { year: 'numeric', month: 'short', day: 'numeric', weekday: 'short' } as const
+
+// Browsers join a date and a time differently: WebKit writes "at" where the server writes a comma.
+// Format them separately so the text matches when the page hydrates.
+function formatDateTime(at: Date, timeZone?: string) {
+  const [day, clock] = [date, time].map((part) => new Intl.DateTimeFormat('en-US', { timeZone, ...part }).format(at))
+  return `${day}, ${clock}`
+}
 
 export function LocalTime({ iso }: {iso: string}) {
   const [zone, setZone] = useState('UTC')
   useEffect(() => setZone(Intl.DateTimeFormat().resolvedOptions().timeZone), [])
-  const label = new Intl.DateTimeFormat('en-US', { timeZone: zone, ...dateTime }).format(new Date(iso))
-  return <time dateTime={iso}>{label}</time>
+  return <time dateTime={iso}>{formatDateTime(new Date(iso), zone)}</time>
 }
 
 function endPreview(value: string) {
@@ -20,7 +26,7 @@ function endPreview(value: string) {
   const start = new Date(iso)
   const end = new Date(start.getTime() + 3600000)
   const sameDay = start.toDateString() === end.toDateString()
-  return `Ends ${new Intl.DateTimeFormat('en-US', sameDay ? time : dateTime).format(end)}`
+  return `Ends ${sameDay ? new Intl.DateTimeFormat('en-US', time).format(end) : formatDateTime(end)}`
 }
 
 export function PublishForm() {
