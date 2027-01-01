@@ -38,6 +38,12 @@ export function pageNumber(value: unknown) {
   return typeof value === 'string' && /^[1-9]\d{0,5}$/.test(value) ? Number(value) : 1
 }
 
+// Each list on the admin page has its own pages, and moving through one keeps the place in the other.
+export function adminPath(reports: number, suspended: number) {
+  const query = [reports > 1 && `reports=${reports}`, suspended > 1 && `suspended=${suspended}`].filter(Boolean).join('&')
+  return query ? `/admin?${query}` : '/admin'
+}
+
 export function isId(value: string) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
 }

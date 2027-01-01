@@ -55,6 +55,7 @@ export default function Privacy() {
     <ul>
       <li>Applications waiting for review, with community name, LinkedIn link, company, job title and time sent.</li>
       <li>Open reports, with the report text, the time, and the community names of the person who sent it and the person it is about. Every admin can see every open report, including one about an admin.</li>
+      <li>Suspended members, with their community name, company and job title. Open reports also say when the person they are about is suspended.</li>
       <li>Upcoming sessions, with the host’s community name, interview type and start time.</li>
       <li>Totals for the community, such as how many sessions were completed.</li>
     </ul>
@@ -104,7 +105,7 @@ export default function Privacy() {
       <li><strong>Canceling a booking.</strong> The booking is marked as canceled and kept, and its session page closes for both of you. The session also closes, so nobody can book it again. It is kept, including the meeting link. The host can publish a new session with a new meeting link. You both still see the canceled session’s type, time and topic under My sessions.</li>
       <li><strong>Removing a session.</strong> The session, and any booking for it, is marked as canceled and kept, including the meeting link. Its session page closes. The host, and a partner whose booking was canceled this way, still see its type, time and topic under My sessions.</li>
       <li><strong>Resolving a report.</strong> The report leaves the admin page but is kept.</li>
-      <li><strong>Suspension.</strong> The member’s upcoming sessions and bookings are canceled, and they can no longer use member pages. Any upcoming session they had booked closes too. Their records are kept, and past partners can still open their past session pages.</li>
+      <li><strong>Suspension.</strong> The member’s upcoming sessions and bookings are canceled, and they can no longer use member pages. Any upcoming session they had booked closes too. Their records are kept, and past partners can still open their past session pages. An admin can restore the member’s access. Sessions and bookings that were canceled stay canceled.</li>
       <li><strong>Signing out.</strong> This removes the PeerMock cookies listed above from the browser you are using, even if our sign-in service can’t be reached. A PeerMock page still loading in another tab can put back the cookie that keeps you signed in, so open <a href="/community">the community page</a> afterwards and sign out again if it doesn’t ask you to sign in. Normally, signing out also signs you out in every other browser, and each one drops the cookie that keeps it signed in the next time it opens PeerMock. If the sign-in service doesn’t confirm the sign-out, we tell you. Your other browsers may then stay signed in, and the session this browser used may also stay valid at the sign-in service, until a later sign-out is confirmed. To try again, sign out in one of the other browsers, or sign in here again and sign out. Your profile and sessions are kept.</li>
     </ul>
 
