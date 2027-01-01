@@ -106,11 +106,12 @@ class Option extends Element {
   selected = false
   constructor() {
     super('OPTION')
-    Object.defineProperty(this, 'value', { get: () => this.attributes.get('value') ?? '' })
+    Object.defineProperty(this, 'value', { get: () => this.attributes.get('value') ?? '', set: (value: string) => { this.setAttribute('value', value) } })
   }
 }
 
 class Select extends Element {
+  multiple = false
   constructor() {
     super('SELECT')
     Object.defineProperty(this, 'value', {
@@ -129,6 +130,8 @@ const document = Object.assign(new Node(9, '#document'), {
   oninput: null,
   createElement: (tag: string) => elements[tag] ? new elements[tag]() : new Element(tag.toUpperCase()),
   createTextNode: (text: string) => new Node(3, '#text', text),
+  // No page is there before React renders.
+  getElementById: () => null,
 })
 
 // React reads a submitted form through FormData, which Node only creates empty.
@@ -136,7 +139,10 @@ class FormDataOfForm extends FormData {
   constructor(form?: Element) {
     super()
     for (const tag of ['input', 'select', 'textarea']) {
-      for (const field of form?.all(tag) ?? []) this.append(field.name || field.attributes.get('name')!, field.value)
+      for (const field of form?.all(tag) ?? []) {
+        const values = field instanceof Select && field.multiple ? field.options.filter((option) => option.selected).map((option) => option.value) : [field.value]
+        for (const value of values) this.append(field.name || field.attributes.get('name')!, value)
+      }
     }
   }
 }
@@ -149,6 +155,8 @@ export function installDom() {
     location: { search: '' }, history: { pushState() {}, replaceState() {} }, scrollTo() {},
   }
   Object.assign(document, { defaultView: window })
+  // An open channel keeps the test running. The auth client and the member guard open one when there is a window.
+  Reflect.deleteProperty(globalThis, 'BroadcastChannel')
   Object.assign(globalThis, { window, self: window, document, FormData: FormDataOfForm })
   return new Element('DIV')
 }

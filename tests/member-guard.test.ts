@@ -40,11 +40,11 @@ function setup(t: TestContext) {
   // Each test starts as a newly loaded page would.
   const path = require.resolve('../app/member-guard')
   delete require.cache[path]
-  const { MemberGuard } = require(path) as typeof import('../app/member-guard')
+  const { MemberGuard, onReturn } = require(path) as typeof import('../app/member-guard')
   const root = createRoot(container as never)
   t.after(() => flushSync(() => root.unmount()))
   return {
-    handlers, sent, channels, dataset,
+    handlers, sent, channels, dataset, onReturn,
     get reloads() { return reloads },
     show: async (member: string) => {
       flushSync(() => root.render(createElement(MemberGuard, { key: member, member } as never, createElement('textarea', { defaultValue: 'Page' }))))
@@ -120,6 +120,31 @@ test('a page stays hidden after a failed check until a later one succeeds', asyn
   assert.equal(state(), 'hidden')
   await guard.say(alex)
   assert.equal(state(), 'shown')
+})
+
+test('only a page the browser brought back runs onReturn, once its member is confirmed', async (t) => {
+  const guard = setup(t)
+  const states: string[] = []
+  const stop = guard.onReturn(() => { states.push(state()) })
+  await guard.show(alex)
+  await guard.hear(null)
+  await guard.say(alex)
+  assert.deepEqual(states, [])
+  guard.leave()
+  guard.comeBack()
+  await guard.fail()
+  assert.deepEqual(states, [])
+  container.all('button').at(-1)!.dispatch('click')
+  await guard.say(alex)
+  assert.equal(states.length, 1)
+  stop()
+  guard.leave()
+  guard.comeBack()
+  await guard.say(alex)
+  guard.leave()
+  guard.comeBack()
+  await guard.say(sam)
+  assert.equal(states.length, 1)
 })
 
 test('an answer from before the page was left is not used', async (t) => {

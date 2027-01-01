@@ -65,11 +65,21 @@ npm_config_update_notifier=false PEERMOCK_LOCAL_INVITE='your-local-code' npm run
 
 Each run uses a new address and profile URL, so you can repeat it without a reset. It leaves a fictional account with a pending application in the local database, its email in Mailpit, and any entries the local services log. The test prints only its own step names and error messages, and saves no screenshots, video or traces. It hides the details of unexpected errors because they can contain codes or profile values. To investigate one, repeat the steps by hand with `npm run dev:local`.
 
+### Check saving feedback in a browser
+
+`npm run smoke:feedback` checks in a real browser that feedback is never replaced without asking. It covers a save whose answer is lost while another tab saves the same text, older text that the browser puts back after newer feedback was saved, which the page has to point out before any save, and unsent changes that it puts back, with and without JavaScript. Install the browser, start the local services and stop `npm run dev:local` as for the check above. The same limits apply, and CI does not run it either.
+
+```sh
+npm_config_update_notifier=false npm run smoke:feedback
+```
+
+Each run signs in as `sam@example.test` with a code from Mailpit, and changes Sam’s feedback for the fictional past session in the local database.
+
 ## Submit a change
 
 1. Fork the repository if available, or use a feature branch if you already have write access. Start from the latest `main`.
 2. Keep the change small. Include a new migration for schema changes and describe how existing deployments should upgrade.
-3. Run `npm run typecheck`, `npm test` and `npm run build`. Without a test database the integration suite skips. CI runs it on a fresh PostgreSQL instance using the real migrations and a minimal Auth schema. Never point the tests at a shared or seeded database. If you change how people join, also run the [browser check](#check-joining-in-a-browser).
+3. Run `npm run typecheck`, `npm test` and `npm run build`. Without a test database the integration suite skips. CI runs it on a fresh PostgreSQL instance using the real migrations and a minimal Auth schema. Never point the tests at a shared or seeded database. If you change how people join, also run the [browser check for joining](#check-joining-in-a-browser). If you change the forms on the session page, run the [one for feedback](#check-saving-feedback-in-a-browser).
 4. Open a PR against `main`. Explain the user impact, how you checked it and any remaining gaps. Use synthetic data in screenshots. Wait for CI and maintainer review.
 
 Only maintainers release the official service. Before a release, they follow the [local release checklist](docs/release-checklist.md). PRs need no deployment credentials. Contributions are covered by the [MIT license](LICENSE).

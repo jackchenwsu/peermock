@@ -10,7 +10,7 @@ import { id, InputError, inviteFor, kinds, linkedin, loginFlow, loginPath, meeti
 import { googleClient, googleCookie, googleEnabled, googleProblemPath, siteUrl } from '@/lib/google'
 import * as store from '@/lib/store'
 import { loginDone, loginErrors } from '@/lib/login-messages'
-import type { Messages } from '@/lib/page-messages'
+import { newerFeedback, type Messages } from '@/lib/page-messages'
 
 function flash<Key extends keyof Messages>(path: string, key: Key, message: Messages[Key]): never {
   redirect(`${path}${path.includes('?') ? '&' : '?'}${key}=${encodeURIComponent(message)}`)
@@ -182,7 +182,10 @@ export async function cancelSlot(form: FormData) {
   flash(path, 'done', 'Canceled.')
 }
 
-export type Rejected<Draft> = { error: string; draft: Draft }
+// With stored, the draft was not saved because this newer feedback is.
+export type Rejected<Draft> = { error: string; draft: Draft; stored?: FeedbackDraft }
+// Saved feedback comes with its version. Null means a saved report.
+export type Answer<Draft> = Rejected<Draft> | { saved: string } | null
 
 function field(form: FormData, name: string) {
   const value = form.get(name)
@@ -198,10 +201,10 @@ function multiline(form: FormData, name: string) {
 // A rejection returns the draft to its author, so the page can show it with the error.
 // Plain values only: a page rendered before its scripts load carries the state as JSON.
 // Without scripts, redirect with only the error for a signed-out member or once the store rejects.
-// A duplicate report still returns its draft, so the member can add to it.
+// A duplicate report still returns its draft, so the member can add to it. So does feedback that would replace a newer version.
 async function respond<Draft>(
   form: FormData, owner: string | undefined, draft: Draft, signedOut: Messages['error'], done: Messages['done'], response: () => Parameters<typeof store.respond>[2],
-): Promise<Rejected<Draft> | null> {
+): Promise<Answer<Draft>> {
   // Next.js adds this header when its scripts send the form.
   const scripted = (await headers()).has('next-action')
   const actor = scripted ? await user() : await requireUser()
@@ -221,32 +224,38 @@ async function respond<Draft>(
     if (result === 'duplicate') {
       throw new InputError('This report was not saved again. We already have one from you with exactly this text. If you have something new to add, change the text first.')
     }
+    if (typeof result === 'object' && 'stored' in result) {
+      // The browser may have kept a page with an older version than this one.
+      revalidatePath(`/mock/${booking}`)
+      // The member now sees the stored version, so sending the draft again may replace it.
+      return { error: newerFeedback, draft: { ...draft, version: result.stored.version }, stored: result.stored }
+    }
+    // After a rejection clears the address, the browser would otherwise reuse the page from an earlier save.
+    revalidatePath(`/mock/${booking}`)
+    // A redirect makes Next.js rebuild the page, which would drop everything typed since. The form shows the message itself.
+    if (scripted) return result === 'saved' ? null : result
   } catch (error) {
     if (error instanceof InputError) return { error: error.message, draft }
     throw error
   }
-  const path = `/mock/${id(form)}`
-  // After a rejection clears the address, the browser would otherwise reuse the page from an earlier save.
-  revalidatePath(path)
-  // A redirect makes Next.js rebuild the page, which would drop everything typed since. The form shows the message itself.
-  if (scripted) return null
-  flash(path, 'done', done)
+  flash(`/mock/${id(form)}`, 'done', done)
 }
 
-export type FeedbackDraft = { outcome: string; note: string }
+export type FeedbackDraft = store.Feedback
 
-export async function saveFeedback(_previous: Rejected<FeedbackDraft> | null, form: FormData) {
+export async function saveFeedback(_previous: Answer<FeedbackDraft>, form: FormData) {
   const owner = takeOwnFields(form)
-  const draft = { outcome: field(form, 'outcome'), note: multiline(form, 'note') }
+  // An empty version always comes first. Alone, it means that the form lost the one it started from.
+  const draft = { outcome: field(form, 'outcome'), note: multiline(form, 'note'), version: String(form.getAll('version').at(-1) ?? '') }
   return respond(form, owner, draft, 'You’re signed out. Sign in again in another tab, then save here.', 'Feedback saved.', () => {
     if (!['completed', 'no_show'].includes(draft.outcome)) throw new InputError('Choose a session outcome.')
-    return { outcome: draft.outcome, note: text(form, 'note', 'feedback', 1200, 0) }
+    return { outcome: draft.outcome, note: text(form, 'note', 'feedback', 1200, 0), version: draft.version }
   })
 }
 
 export type ReportDraft = { reason: string }
 
-export async function reportBooking(_previous: Rejected<ReportDraft> | null, form: FormData) {
+export async function reportBooking(_previous: Answer<ReportDraft>, form: FormData) {
   const owner = takeOwnFields(form)
   const draft = { reason: multiline(form, 'reason') }
   return respond(form, owner, draft, 'You’re signed out. Sign in again in another tab, then submit here.', 'Report submitted.', () => (

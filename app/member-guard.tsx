@@ -16,11 +16,28 @@ let shown: string | undefined
 let restored = false
 let signingOut = false
 let channel: BroadcastChannel | undefined
+// Like `member`, but it stays while a page is hidden or nobody is confirmed.
+let last: string | undefined
+let forget = () => {}
+
+// For what a tab remembers for its member outside the page. Runs when that sign-in ends or another member's begins, here or in another tab.
+export function onSignInEnd(run: () => void) {
+  forget = run
+}
+
+let returned = () => {}
+
+// For what a page has to load again. Runs when the browser brought the page back and its member is confirmed.
+export function onReturn(run: () => void) {
+  returned = run
+  return () => { returned = () => {} }
+}
 
 function set(next: State) {
   const changed = next.member && next.member !== state.member
   state = next
   if (next.member) {
+    last = next.member
     restored = false
     delete document.documentElement.dataset.left
   }
@@ -48,7 +65,13 @@ async function check() {
     return
   }
   if (current !== attempt) return
-  if (!shown || member === shown) return set({ member, status: 'checking' })
+  if (member !== last) forget()
+  if (!shown || member === shown) {
+    const back = shown && restored
+    set({ member, status: 'checking' })
+    if (back) returned()
+    return
+  }
   // A page that stayed open keeps unsaved text for its member, who may sign in again in another tab.
   if (!member && !restored) return set({ member, status: 'signed-out' })
   set({ member: null, status: 'removed' })
@@ -59,6 +82,7 @@ async function check() {
 function listen() {
   channel = new BroadcastChannel('member')
   channel.onmessage = ({ data }) => {
+    if (!data) forget()
     if (state.status !== 'removed' && (!data || data !== state.member)) void check()
   }
 }
@@ -77,7 +101,10 @@ if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', () => {
     hide()
     // By now the answer to signing out has arrived.
-    if (signingOut) channel?.postMessage(null)
+    if (signingOut) {
+      forget()
+      channel?.postMessage(null)
+    }
     // An open channel can stop the browser from keeping the page.
     channel?.close()
   })
