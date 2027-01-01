@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg'
 import { db, transaction } from './db'
-import { InputError, type Kind } from './domain'
-import { profileTaken } from './page-messages'
+import { InputError, isId, type Kind } from './domain'
+import { outdatedAdmin, profileTaken } from './page-messages'
 
 export type Member = {
   id: string
@@ -323,12 +323,25 @@ export async function respond(
   })
 }
 
-// Returns false if the member was already suspended.
-export async function suspend(actor: string, subject: string) {
-  return transaction(async (client) => {
+// Stops unless the member is still as the admin's page showed them. PostgreSQL gives their row a new xmin at every write.
+// The lock that every transaction takes first keeps another decision from coming between this check and the write.
+async function requireShown(client: PoolClient, subject: string, version: string, suspended: boolean) {
+  const { rows: [target] } = isId(subject) ? await client.query<Member & { version: string }>(`
+    select *,xmin::text as version from peermock.members where id=$1
+  `, [subject]) : { rows: [] }
+  if (!target || target.version !== version || target.suspended !== suspended) throw new InputError(outdatedAdmin)
+  return target
+}
+
+export async function suspend(actor: string, subject: string, report: string, version: string) {
+  await transaction(async (client) => {
     await requireMember(actor, client, true)
-    const target = await member(subject, client)
-    if (!target || target.admin) throw new InputError('This account cannot be suspended.')
+    const target = await requireShown(client, subject, version, false)
+    const open = isId(report) && (await client.query(`
+      select 1 from peermock.reports where id=$1 and subject_id=$2 and resolved_at is null
+    `, [report, subject])).rowCount
+    if (!open) throw new InputError(outdatedAdmin)
+    if (target.admin) throw new InputError('This account cannot be suspended.')
     await client.query('update peermock.members set suspended=true where id=$1', [subject])
     const { rows } = await client.query<{id: string; host_id: string; guest_id: string}>(`
       select b.id,s.host_id,b.guest_id from peermock.bookings b join peermock.slots s on s.id=b.slot_id
@@ -338,19 +351,17 @@ export async function suspend(actor: string, subject: string) {
     await client.query(`
       update peermock.slots set withdrawn_at=now() where host_id=$1 and starts_at>now() and withdrawn_at is null
     `, [subject])
-    return !target.suspended
   })
 }
 
 // Changes only the member's access: what suspending canceled stays canceled, and nobody is emailed.
-// Like suspending, it is not for admin accounts. Returns false if the member was not suspended.
-export async function restore(actor: string, subject: string) {
-  return transaction(async (client) => {
+// Like suspending, it is not for admin accounts. The page never lists them.
+export async function restore(actor: string, subject: string, version: string) {
+  await transaction(async (client) => {
     await requireMember(actor, client, true)
-    const target = await member(subject, client)
-    if (!target || target.admin) throw new InputError('Record not found.')
+    const target = await requireShown(client, subject, version, true)
+    if (target.admin) throw new InputError('Record not found.')
     await client.query('update peermock.members set suspended=false where id=$1', [subject])
-    return target.suspended
   })
 }
 
@@ -365,8 +376,8 @@ export async function adminData(actor: string, reportsPage = 1, suspendedPage = 
       select a.*,m.nickname from peermock.applications a join peermock.members m on m.id=a.member_id
       where a.status='pending' and not m.suspended order by a.submitted_at limit 100
     `),
-    db().query<{id: string; subject_id: string; reporter: string; subject: string; subject_suspended: boolean; reason: string; created_at: Date; total: number; page: number}>(`
-      select r.id,r.subject_id,a.nickname as reporter,p.nickname as subject,p.suspended as subject_suspended,r.reason,r.created_at,r.total,r.page from (
+    db().query<{id: string; subject_id: string; reporter: string; subject: string; subject_suspended: boolean; subject_version: string; reason: string; created_at: Date; total: number; page: number}>(`
+      select r.id,r.subject_id,a.nickname as reporter,p.nickname as subject,p.suspended as subject_suspended,p.xmin::text as subject_version,r.reason,r.created_at,r.total,r.page from (
         select *,(count(*) over ())::int as total,
           ((row_number() over (order by created_at,id)-1)/$2+1)::int as page
         from peermock.reports where resolved_at is null
@@ -374,9 +385,9 @@ export async function adminData(actor: string, reportsPage = 1, suspendedPage = 
       join peermock.members a on a.id=r.reporter_id join peermock.members p on p.id=r.subject_id
       where r.page=least($1::int,(r.total-1)/$2+1) order by r.created_at,r.id
     `, [reportsPage, reportsPerPage]),
-    db().query<Pick<Member, 'id' | 'nickname' | 'company' | 'title'> & { total: number; page: number }>(`
+    db().query<Pick<Member, 'id' | 'nickname' | 'company' | 'title'> & { version: string; total: number; page: number }>(`
       select * from (
-        select id,nickname,company,title,(count(*) over ())::int as total,
+        select id,nickname,company,title,xmin::text as version,(count(*) over ())::int as total,
           ((row_number() over (order by lower(nickname),id)-1)/$2+1)::int as page
         from peermock.members where suspended and not admin
       ) m

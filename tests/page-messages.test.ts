@@ -102,9 +102,11 @@ const permission = 'You don’t have permission to perform this action.'
 const missing = 'Record not found.'
 const conflict = 'You already have a session or booking at this time.'
 const outdated = 'That page was out of date, so nothing was saved. Make your changes again on this page.'
+const outdatedAdmin = 'That page was out of date, so nothing was changed. Check what this page shows now before you try again.'
 const started = 'This session has started, was canceled, or doesn’t belong to you.'
 const claimable = (host_id: string) => ({ 'b.guest_id from peermock.slots s\n      join': [{ id, host_id, starts_at: new Date() }] })
 const cancelable = (row: Row) => ({ 'select s.id,s.host_id,b.id as booking_id': [{ id, ...row }] })
+const openReport = { 'select 1 from peermock.reports': [{}] }
 const overlap = { "interval '1 hour'\n      and s.starts_at >": [{}] }
 
 for (const [name, run, path, cases] of [
@@ -169,16 +171,17 @@ for (const [name, run, path, cases] of [
     [{ page: '2', id, decision: 'resolve' }, 'Report updated.', {}, 'success'],
   ]],
   ['suspending from a later page', actions.suspendAccount, '/admin?reports=2&suspended=3', [
-    [{ page: '2', suspended: '3' }, missing],
-    [{ page: '2', suspended: '3', subject: actor.id }, 'This account cannot be suspended.'],
-    [{ page: '2', suspended: '3', subject: id }, 'Account suspended.', { target: { suspended: false } }, 'success'],
-    [{ page: '2', suspended: '3', subject: id }, 'This account was already suspended.', { target: { suspended: true } }, 'success'],
+    [{ page: '2', suspended: '3' }, outdatedAdmin],
+    [{ page: '2', suspended: '3', subject: id, report: booking, version: '7' }, outdatedAdmin, { target: { suspended: false, version: '8' }, rows: openReport }],
+    [{ page: '2', suspended: '3', subject: id, report: booking, version: '7' }, 'This account cannot be suspended.',
+      { target: { admin: true, suspended: false, version: '7' }, rows: openReport }],
+    [{ page: '2', suspended: '3', subject: id, report: booking, version: '7' }, 'Account suspended.', { target: { suspended: false, version: '7' }, rows: openReport }, 'success'],
   ]],
   ['restoring from a later page', actions.restoreAccess, '/admin?suspended=3', [
-    [{ suspended: '3' }, missing],
-    [{ suspended: '3', id: actor.id }, missing],
-    [{ suspended: '3', id }, 'Access restored.', { target: { suspended: true } }, 'success'],
-    [{ suspended: '3', id }, 'This member’s access was already restored.', { target: { suspended: false } }, 'success'],
+    [{ suspended: '3' }, outdatedAdmin],
+    [{ suspended: '3', id, version: '7' }, outdatedAdmin, { target: { suspended: true, version: '8' } }],
+    [{ suspended: '3', id, version: '7' }, missing, { target: { admin: true, suspended: true, version: '7' } }],
+    [{ suspended: '3', id, version: '7' }, 'Access restored.', { target: { suspended: true, version: '7' } }, 'success'],
   ]],
   ['rotating the invite code', actions.rotateInvite, '/admin', [[{}, 'Invite code rotated.', {}, 'success']]],
   ['saving feedback without scripts', feedback, `/mock/${booking}`, [
@@ -194,8 +197,8 @@ for (const [name, run, path, cases] of [
   test(`every message appears after ${name}`, async (t) => {
     for (const [fields, message, state, kind] of cases) {
       setup(t, state)
-      const { id, decision, admin, page, suspended, subject, booking, ...edited } = fields
-      const fixed = Object.fromEntries(Object.entries({ id, decision, admin, page, suspended, subject, booking }).filter(([, value]) => value))
+      const { id, decision, admin, page, suspended, subject, report, version, booking, ...edited } = fields
+      const fixed = Object.fromEntries(Object.entries({ id, decision, admin, page, suspended, subject, report, version, booking }).filter(([, value]) => value))
       await shows(run, { ...fixed, ...own(edited) }, path, message, kind)
     }
   })

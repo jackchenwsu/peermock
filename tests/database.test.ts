@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import { Client } from 'pg'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { moderate, restoreAccess } from '../app/actions'
+import { moderate, restoreAccess, suspendAccount } from '../app/actions'
+import Admin from '../app/admin/page'
 import { GET as downloadCalendar } from '../app/mock/[id]/calendar/route'
 import { GET as readFeedback } from '../app/mock/[id]/feedback/route'
 import MockPage from '../app/mock/[id]/page'
 import { db } from '../lib/db'
+import { outdatedAdmin } from '../lib/page-messages'
 import * as store from '../lib/store'
 import { GET as sendNotifications } from '../app/api/cron/route'
 
@@ -31,6 +33,45 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
     nickname: actor.slice(0, 7), linkedin: `https://www.linkedin.com/in/${actor}`,
     company: 'Example', title: 'Software Engineer', preferences: [], digest,
   })
+  const report = async (reporter: string, subject: string) => (await admin.query(`
+    insert into peermock.reports (booking_id,reporter_id,subject_id,reason) select id,$1,$2,$3 from peermock.bookings limit 1 returning id
+  `, [reporter, subject, randomUUID()])).rows[0].id as string
+  const version = async (actor: string) => (await admin.query('select xmin::text as version from peermock.members where id=$1', [actor])).rows[0].version as string
+  const resolve = (id: string) => admin.query('update peermock.reports set resolved_at=now() where id=$1', [id])
+  const suspend = async (subject: string) => {
+    const id = await report(reviewer, subject)
+    await store.suspend(reviewer, subject, id, await version(subject))
+    await resolve(id)
+  }
+  // Signs in as each sender in turn. Returns the page a form leads to, and the fields of a form on the admin page.
+  const signIn = (t: TestContext) => {
+    Object.assign(process.env, { NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:1', NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'test-key' })
+    let actor: string = reviewer
+    t.mock.method(globalThis, 'fetch', async () => Response.json({ id: actor }))
+    t.mock.method(headers, 'cookies', async () => {
+      const session = { access_token: 'test', refresh_token: 'test', expires_at: Date.now() / 1000 + 3600, user: { id: actor } }
+      return { get: () => undefined, getAll: () => [{ name: 'sb-127-auth-token', value: JSON.stringify(session) }] }
+    })
+    const send = async (by: string, action: (form: FormData) => Promise<void>, fields: Record<string, string>) => {
+      actor = by
+      const form = new FormData()
+      for (const [name, value] of Object.entries(fields)) form.set(name, value)
+      let address = ''
+      await assert.rejects(action(form), (redirect: { digest?: string }) => {
+        address = decodeURIComponent(redirect.digest?.split(';')[2] ?? '')
+        return true
+      })
+      return address
+    }
+    const shown = async (field: 'subject' | 'id', member: string): Promise<Record<string, string>> => {
+      actor = reviewer
+      const html = renderToStaticMarkup(await Admin({ searchParams: Promise.resolve({}) }))
+      const form = html.match(/<form.*?<\/form>/gs)!.find((form) => form.includes(`name="${field}" value="${member}"`))
+      assert.ok(form, 'the page has this form')
+      return Object.fromEntries([...form.matchAll(/<input type="hidden" name="([^"]*)" value="([^"]*)"/g)].map(([, name, value]) => [name, value]))
+    }
+    return { send, shown }
+  }
 
   await t.test('invitation, review, and resubmission gate access', async () => {
     await assert.rejects(store.submitApplication(outsider, {...profile(outsider), digest: 'wrong'}), /invite code is invalid/)
@@ -125,7 +166,7 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
     await assert.rejects(store.respond(loser, replacement, {outcome:'completed', note:'', version:''}), /after the session ends/)
     await store.respond(loser, replacement, {reason:'Possible profile impersonation'})
     assert.equal((await store.adminData(reviewer)).reports.length, 1)
-    await store.suspend(reviewer, loser)
+    await suspend(loser)
     assert.equal(await store.bookingDetail(host, replacement), undefined)
     await assertClosed(second)
 
@@ -401,11 +442,11 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
       }, closed],
       ['the guest is suspended', async (host: string, guest: string) => {
         await book(host, guest)
-        await store.suspend(reviewer, guest)
+        await suspend(guest)
       }, closed],
       ['the host is suspended', async (host: string, guest: string) => {
         await book(host, guest)
-        await store.suspend(reviewer, host)
+        await suspend(host)
       }, plain],
       ['the session has a newer booking', async (host: string, guest: string) => {
         const { canceled } = await reopened(host, guest, await add())
@@ -529,7 +570,7 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
         const suspended = await add()
         const { booking } = await (role === 'host' ? book(suspended) : book(owner, suspended))
         const past = await pastBooking(owner, suspended)
-        await store.suspend(reviewer, suspended)
+        await suspend(suspended)
         await expectSeen(booking, [[suspended, '404'], role === 'host' ? [guest, 'canceled'] : [owner, 'closed']])
         await expectSeen(past, [[suspended, '404'], [owner, 'details']])
       })
@@ -777,31 +818,16 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
       bookings: (await admin.query('select * from peermock.bookings where id=any($1) order by id', [bookings])).rows,
       notifications: (await admin.query('select * from peermock.notifications where member_id=any($1) order by id', [[member, partner]])).rows,
     })
-    assert.equal(await store.suspend(reviewer, member), true)
+    await suspend(member)
     const canceled = await sessions()
     assert.ok(canceled.slots.every(({ withdrawn_at }) => withdrawn_at) && canceled.bookings.every(({ canceled_at }) => canceled_at))
-    assert.equal(await store.suspend(reviewer, member), false, 'already suspended')
-    assert.deepEqual(await sessions(), canceled)
 
     const { suspended } = await store.adminData(reviewer)
-    assert.deepEqual(suspended, [{ id: member, nickname: 'Robin', company: 'Example', title: 'Engineer', total: 1, page: 1 }])
+    assert.deepEqual(suspended, [{ id: member, nickname: 'Robin', company: 'Example', title: 'Engineer', version: await version(member), total: 1, page: 1 }])
 
-    Object.assign(process.env, { NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:1', NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'test-key' })
-    let actor = ''
-    t.mock.method(globalThis, 'fetch', async () => Response.json({ id: actor }))
-    t.mock.method(headers, 'cookies', async () => {
-      const session = { access_token: 'test', refresh_token: 'test', expires_at: Date.now() / 1000 + 3600, user: { id: actor } }
-      return { getAll: () => [{ name: 'sb-127-auth-token', value: JSON.stringify(session) }] }
-    })
-    const restore = async (by: string, expected: string) => {
-      actor = by
-      const form = new FormData()
-      form.set('id', member)
-      await assert.rejects(restoreAccess(form), (redirect: { digest?: string }) => {
-        assert.equal(decodeURIComponent(redirect.digest?.split(';')[2] ?? ''), expected)
-        return true
-      })
-    }
+    const { send, shown } = signIn(t)
+    const card = await shown('id', member)
+    const restore = async (by: string, expected: string) => assert.equal(await send(by, restoreAccess, card), expected)
     const formerAdmin = await add('Former', true)
     await admin.query('update peermock.members set suspended=true where id=$1', [formerAdmin])
     for (const other of [partner, pending, outsider, member, formerAdmin]) {
@@ -813,7 +839,6 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
     const before = await store.member(member)
     await restore(reviewer, '/admin?done=Access restored.')
     assert.deepEqual(await store.member(member), { ...before, suspended: false })
-    await restore(reviewer, '/admin?done=This member’s access was already restored.')
     assert.deepEqual(await sessions(), canceled, 'nothing comes back and nobody is emailed')
     assert.ok((await store.openSlots(partner, [])).every(({ id }) => ![unbooked, hosted, attended].includes(id)))
     for (const booking of bookings) assert.equal(await store.bookingDetail(member, booking), undefined)
@@ -821,11 +846,111 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
 
     // Admin accounts are never suspended here, so they are not restored here either.
     assert.deepEqual((await store.adminData(reviewer)).suspended, [])
-    await assert.rejects(store.restore(reviewer, formerAdmin), /Record not found/)
-    await assert.rejects(store.restore(reviewer, randomUUID()), /Record not found/)
+    await assert.rejects(store.restore(reviewer, formerAdmin, await version(formerAdmin)), /Record not found/)
+  })
+
+  await t.test('suspending and restoring apply only to what the page showed', async (t) => {
+    const { send, shown } = signIn(t)
+    const outdated = `/admin?error=${outdatedAdmin}`
+    const add = async (nickname: string) => {
+      const actor = randomUUID()
+      await admin.query('insert into auth.users (id,email) values ($1,$2)', [actor, `${actor}@example.test`])
+      await admin.query('insert into peermock.members (id,nickname,approved_at) values ($1,$2,now())', [actor, nickname])
+      return actor
+    }
+    const setup = async () => {
+      await admin.query('update peermock.reports set resolved_at=now() where resolved_at is null')
+      const [member, partner] = [await add('Robin'), await add('Casey')]
+      return { member, partner, reported: await report(partner, member) }
+    }
+    const book = async (host: string, guest: string, hours: number) => {
+      await store.publish(host, { ...slot, startsAt: new Date(Date.now() + hours * 3600000) })
+      return store.claim(guest, (await store.openSlots(guest, [])).find(({ host_id }) => host_id === host)!.id)
+    }
+    const everything = async () => Object.fromEntries(await Promise.all(['members', 'reports', 'slots', 'bookings', 'notifications'].map(
+      async (table) => [table, (await admin.query(`select * from peermock.${table} order by id`)).rows])))
+    const unchanged = async (action: typeof suspendAccount, fields: Record<string, string>) => {
+      const before = await everything()
+      assert.equal(await send(reviewer, action, fields), outdated)
+      assert.deepEqual(await everything(), before)
+    }
+    const suspended = async (member: string) => (await store.member(member)).suspended
+    const suspendNow = async (member: string) => assert.equal(await send(reviewer, suspendAccount, await shown('subject', member)), '/admin?done=Account suspended.')
+    const restoreNow = async (member: string) => assert.equal(await send(reviewer, restoreAccess, await shown('id', member)), '/admin?done=Access restored.')
+
+    await t.test('a page from an earlier suspension cannot restore after a later one', async () => {
+      const { member } = await setup()
+      await suspendNow(member)
+      const earlier = await shown('id', member)
+      await restoreNow(member)
+      await suspendNow(member)
+      await unchanged(restoreAccess, earlier)
+      assert.equal(await suspended(member), true)
+      await restoreNow(member)
+      assert.equal(await suspended(member), false)
+    })
+
+    await t.test('a page from before a suspension cannot suspend after access was restored', async () => {
+      const { member, partner } = await setup()
+      const earlier = await shown('subject', member)
+      await suspendNow(member)
+      await restoreNow(member)
+      const bookings = [await book(member, partner, 30), await book(partner, member, 40)]
+      await unchanged(suspendAccount, earlier)
+      assert.equal(await suspended(member), false)
+      for (const booking of bookings) assert.ok(await store.bookingDetail(member, booking))
+    })
+
+    await t.test('a page sent twice changes nothing the second time', async () => {
+      const { member } = await setup()
+      for (const [action, field] of [[suspendAccount, 'subject'], [restoreAccess, 'id']] as const) {
+        const fields = await shown(field, member)
+        assert.ok((await send(reviewer, action, fields)).startsWith('/admin?done='))
+        await unchanged(action, fields)
+      }
+    })
+
+    await t.test('sessions, bookings and reports since the page was opened do not stop a suspension', async () => {
+      const { member, partner } = await setup()
+      const fields = await shown('subject', member)
+      const booking = await book(member, partner, 30)
+      await store.respond(member, await book(partner, member, 40), { reason: 'No link.' })
+      assert.equal(await send(reviewer, suspendAccount, fields), '/admin?done=Account suspended.')
+      assert.equal(await suspended(member), true)
+      assert.equal(await store.bookingDetail(partner, booking), undefined)
+    })
+
+    await t.test('suspending needs an open report about this member', async () => {
+      const { member, partner, reported } = await setup()
+      await book(member, partner, 30)
+      const fields = await shown('subject', member)
+      assert.equal(await send(partner, suspendAccount, fields), '/admin?error=You don’t have permission to perform this action.')
+      assert.equal(await suspended(member), false)
+      const { report: omitted, ...withoutReport } = fields
+      assert.equal(omitted, reported)
+      for (const other of [await report(member, partner), randomUUID(), 'not-an-id', '']) await unchanged(suspendAccount, { ...fields, report: other })
+      await unchanged(suspendAccount, withoutReport)
+      await resolve(reported)
+      await unchanged(suspendAccount, fields)
+    })
+
+    await t.test('a missing or malformed version or member changes nothing', async () => {
+      const { member, partner } = await setup()
+      await book(member, partner, 30)
+      const each = async (action: typeof suspendAccount, fields: Record<string, string>, id: string) => {
+        for (const name of ['version', id]) {
+          for (const value of ['', '0', 'not-an-id', randomUUID()]) await unchanged(action, { ...fields, [name]: value })
+          await unchanged(action, Object.fromEntries(Object.entries(fields).filter(([key]) => key !== name)))
+        }
+      }
+      await each(suspendAccount, await shown('subject', member), 'subject')
+      await suspendNow(member)
+      await each(restoreAccess, await shown('id', member), 'id')
+    })
   })
 
   await t.test('admins can page through every suspended member', async () => {
+    await admin.query('update peermock.members set suspended=false where suspended')
     const size = store.suspendedPerPage
     for (let index = 0; index <= size; index++) {
       const actor = randomUUID()
@@ -838,7 +963,7 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
     const all = [...first.suspended, ...last.suspended]
     assert.equal(new Set(all.map(({ id }) => id)).size, size + 1)
     assert.deepEqual(all.map(({ nickname }) => nickname), all.map(({ nickname }) => nickname).sort())
-    await store.restore(reviewer, last.suspended[0].id)
+    await store.restore(reviewer, last.suspended[0].id, last.suspended[0].version)
     const { suspendedMembers } = await store.adminData(reviewer, 1, 2)
     assert.deepEqual(suspendedMembers, { total: size, page: 1, pages: 1 })
   })

@@ -78,7 +78,8 @@ export default async function Admin({ searchParams }: {searchParams: Search}) {
           {!item.subject_suspended && <ConfirmDialog danger action={suspendAccount} trigger="Suspend reported account"
             title="Suspend this account?" keep="Keep account active" confirm="Suspend account" progress="Suspending account…"
             body={<>{item.subject} won’t be able to use member pages. Their upcoming sessions and bookings will be canceled, and we’ll email both partners about each canceled booking. You can restore their access later, but what was canceled stays canceled.</>}>
-            <input type="hidden" name="subject" value={item.subject_id} />{shownPages}
+            <input type="hidden" name="subject" value={item.subject_id} /><input type="hidden" name="report" value={item.id} />
+            <input type="hidden" name="version" value={item.subject_version} />{shownPages}
           </ConfirmDialog>}
         </div>
       </article>)}</div>
@@ -98,7 +99,7 @@ export default async function Admin({ searchParams }: {searchParams: Search}) {
         <h3>{item.nickname}</h3>
         {item.company && <p>{item.company} · {item.title}</p>}
         <form action={restoreAccess}>
-          <input type="hidden" name="id" value={item.id} />{shownPages}
+          <input type="hidden" name="id" value={item.id} /><input type="hidden" name="version" value={item.version} />{shownPages}
           <RestoreButton nickname={item.nickname} />
         </form>
       </article>)}</div>

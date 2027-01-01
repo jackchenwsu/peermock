@@ -92,6 +92,7 @@ Suspending cancels all of Sam's upcoming sessions and bookings, including the de
 - [ ] **Sam:** reload. The page says "Account suspended".
 - [ ] **Admin:** select **Restore access**. The page says "Access restored." and Sam is no longer under **Suspended members**.
 - [ ] **Sam:** reload. The member pages are back, and the session you published is still **Canceled** under **Past and canceled**.
+- [ ] **Admin:** open **Admin** in a second tab. In the first tab, suspend Sam from the same report and restore access again. In the second tab, suspend Sam without reloading. The page says "That page was out of date, so nothing was changed. Check what this page shows now before you try again." and Sam is not under **Suspended members**.
 - [ ] **Admin:** select **Mark as resolved** on the report.
 
 ## Check the Send feedback link

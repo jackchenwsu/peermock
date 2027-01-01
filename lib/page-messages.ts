@@ -5,6 +5,8 @@ export const profileTaken = 'That profile cannot be linked.'
 
 export const newerFeedback = 'This was not saved. You already have different feedback saved for this session. Press “Save feedback” again to replace it, or use the saved version.'
 
+export const outdatedAdmin = 'That page was out of date, so nothing was changed. Check what this page shows now before you try again.'
+
 // Every message the community, admin and session pages can show. The address selects one.
 // InputError, text() and flash() only accept messages listed here or in login-messages, so typecheck finds a missing one.
 const errors = [
@@ -47,6 +49,7 @@ const errors = [
   'This report was not saved again. We already have one from you with exactly this text. If you have something new to add, change the text first.',
   'This report was not saved. We already have an earlier report from you for this session, so we can’t add another right now.',
   'This account cannot be suspended.',
+  outdatedAdmin,
 ] as const
 
 const done = [
@@ -59,9 +62,7 @@ const done = [
   'Application updated.',
   'Report updated.',
   'Account suspended.',
-  'This account was already suspended.',
   'Access restored.',
-  'This member’s access was already restored.',
   'Invite code rotated.',
 ] as const
 

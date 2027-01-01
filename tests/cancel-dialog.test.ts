@@ -38,7 +38,7 @@ async function adminDialogs(t: TestContext) {
   t.mock.method(Pool.prototype, 'query', async (sql: string) => {
     if (sql.includes('from peermock.members where id=$1')) return { rows: [{ ...actor, admin: true, approved_at: new Date() }] }
     if (sql.includes('as pending')) return { rows: [{}] }
-    if (sql.includes('from peermock.reports')) return { rows: [{ id: 'report', subject_id: 'sam', reporter: 'Alex', subject: 'Sam', reason: 'No link.', created_at: new Date(), total: 1, page: 1 }] }
+    if (sql.includes('from peermock.reports')) return { rows: [{ id: 'report', subject_id: 'sam', subject_version: '7', reporter: 'Alex', subject: 'Sam', reason: 'No link.', created_at: new Date(), total: 1, page: 1 }] }
     if (!sql.includes('from peermock.slots')) return { rows: [] }
     return { rows: [{ id: 'slot', kind: 'Coding', nickname: 'Alex', starts_at: new Date('2030-01-16T12:00:00.000Z') }] }
   })
@@ -178,7 +178,7 @@ test('suspending asks first, says what will be canceled and submits once', async
   assert.ok(dialog.text.includes('Suspending account…'))
   await press()
   await finish()
-  assert.deepEqual(sent, [[['subject', 'sam'], ['page', '1'], ['suspended', '1']]])
+  assert.deepEqual(sent, [[['subject', 'sam'], ['report', 'report'], ['version', '7'], ['page', '1'], ['suspended', '1']]])
 })
 
 for (const [who, props] of [

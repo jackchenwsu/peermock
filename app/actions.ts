@@ -289,18 +289,21 @@ export async function moderate(form: FormData) {
   flash(path, 'done', 'Report updated.')
 }
 
+// What the admin's page showed. The store checks it, and a missing value never matches.
+const shown = (form: FormData, name: string) => String(form.get(name) ?? '')
+
 export async function suspendAccount(form: FormData) {
   const actor = await requireUser()
   const path = shownPages(form)
-  const changed = await perform(path, () => store.suspend(actor.id, id(form, 'subject')))
-  flash(path, 'done', changed ? 'Account suspended.' : 'This account was already suspended.')
+  await perform(path, () => store.suspend(actor.id, shown(form, 'subject'), shown(form, 'report'), shown(form, 'version')))
+  flash(path, 'done', 'Account suspended.')
 }
 
 export async function restoreAccess(form: FormData) {
   const actor = await requireUser()
   const path = shownPages(form)
-  const changed = await perform(path, () => store.restore(actor.id, id(form)))
-  flash(path, 'done', changed ? 'Access restored.' : 'This member’s access was already restored.')
+  await perform(path, () => store.restore(actor.id, shown(form, 'id'), shown(form, 'version')))
+  flash(path, 'done', 'Access restored.')
 }
 
 export async function rotateInvite() {
