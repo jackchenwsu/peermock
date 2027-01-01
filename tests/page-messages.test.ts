@@ -26,9 +26,9 @@ const hour = 3600000
 
 type Row = Record<string, unknown>
 // `member` is null before someone applies. `rows` answers the first query containing its key.
-type State = { member?: Row | null; rows?: Record<string, Row[]>; invited?: boolean }
+type State = { member?: Row | null; target?: Row; rows?: Record<string, Row[]>; invited?: boolean }
 
-function setup(t: TestContext, { member = {}, rows = {}, invited = false }: State = {}) {
+function setup(t: TestContext, { member = {}, target, rows = {}, invited = false }: State = {}) {
   const session = { access_token: 'test', refresh_token: 'test', expires_at: Date.now() / 1000 + 3600, user: actor }
   const jar = new Map([['sb-127-auth-token', JSON.stringify(session)]])
   if (invited) jar.set('pm_invite', JSON.stringify({ email: actor.email, digest: 'digest' }))
@@ -43,7 +43,9 @@ function setup(t: TestContext, { member = {}, rows = {}, invited = false }: Stat
   t.mock.method(headers, 'headers', async () => new Headers())
   t.mock.method(cache, 'revalidatePath', () => {})
   t.mock.method(globalThis, 'fetch', async () => Response.json(actor))
-  const query = async (sql: string) => {
+  const query = async (sql: string, values: unknown[] = []) => {
+    // Another member than the one who is signed in.
+    if (target && sql.includes('from peermock.members where id=$1') && values[0] === id) return { rows: [{ id, ...target }], rowCount: 1 }
     const known = Object.keys(rows).find((part) => sql.includes(part))
     const found = known ? rows[known]
       : sql.includes('from peermock.members where id=$1') ? member ? [{ ...actor, nickname: 'Alex', admin: true, approved_at: new Date(), preferences: [], ...member }] : []
@@ -162,8 +164,21 @@ for (const [name, run, path, cases] of [
   ['handling a report on a later page', actions.moderate, '/admin?reports=2', [
     [{ page: '2', id, decision: 'other' }, 'Invalid action.'],
     [{ page: '2', decision: 'resolve' }, missing],
-    [{ page: '2', id, subject: actor.id, decision: 'suspend' }, 'This account cannot be suspended.'],
+    // What the page sent before it asked for confirmation.
+    [{ page: '2', id, subject: id, decision: 'suspend' }, 'Invalid action.'],
     [{ page: '2', id, decision: 'resolve' }, 'Report updated.', {}, 'success'],
+  ]],
+  ['suspending from a later page', actions.suspendAccount, '/admin?reports=2&suspended=3', [
+    [{ page: '2', suspended: '3' }, missing],
+    [{ page: '2', suspended: '3', subject: actor.id }, 'This account cannot be suspended.'],
+    [{ page: '2', suspended: '3', subject: id }, 'Account suspended.', { target: { suspended: false } }, 'success'],
+    [{ page: '2', suspended: '3', subject: id }, 'This account was already suspended.', { target: { suspended: true } }, 'success'],
+  ]],
+  ['restoring from a later page', actions.restoreAccess, '/admin?suspended=3', [
+    [{ suspended: '3' }, missing],
+    [{ suspended: '3', id: actor.id }, missing],
+    [{ suspended: '3', id }, 'Access restored.', { target: { suspended: true } }, 'success'],
+    [{ suspended: '3', id }, 'This member’s access was already restored.', { target: { suspended: false } }, 'success'],
   ]],
   ['rotating the invite code', actions.rotateInvite, '/admin', [[{}, 'Invite code rotated.', {}, 'success']]],
   ['saving feedback without scripts', feedback, `/mock/${booking}`, [
@@ -179,8 +194,8 @@ for (const [name, run, path, cases] of [
   test(`every message appears after ${name}`, async (t) => {
     for (const [fields, message, state, kind] of cases) {
       setup(t, state)
-      const { id, decision, admin, page, subject, booking, ...edited } = fields
-      const fixed = Object.fromEntries(Object.entries({ id, decision, admin, page, subject, booking }).filter(([, value]) => value))
+      const { id, decision, admin, page, suspended, subject, booking, ...edited } = fields
+      const fixed = Object.fromEntries(Object.entries({ id, decision, admin, page, suspended, subject, booking }).filter(([, value]) => value))
       await shows(run, { ...fixed, ...own(edited) }, path, message, kind)
     }
   })

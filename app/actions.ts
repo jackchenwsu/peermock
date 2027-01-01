@@ -6,7 +6,7 @@ import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { auth, inviteDigest, requireUser, signedInPath, user, validInvite } from '@/lib/auth'
 import { transaction } from '@/lib/db'
-import { id, InputError, inviteFor, kinds, linkedin, loginFlow, loginPath, meetingUrl, pageNumber, returnSession, text, type Kind } from '@/lib/domain'
+import { adminPath, id, InputError, inviteFor, kinds, linkedin, loginFlow, loginPath, meetingUrl, pageNumber, returnSession, text, type Kind } from '@/lib/domain'
 import { googleClient, googleCookie, googleEnabled, googleProblemPath, siteUrl } from '@/lib/google'
 import * as store from '@/lib/store'
 import { loginDone, loginErrors } from '@/lib/login-messages'
@@ -273,23 +273,34 @@ export async function reviewApplication(form: FormData) {
   flash('/admin', 'done', 'Application updated.')
 }
 
+// Keeps an admin on the pages of reports and suspended members they were looking at.
+const shownPages = (form: FormData) => adminPath(pageNumber(form.get('page')), pageNumber(form.get('suspended')))
+
 export async function moderate(form: FormData) {
   const actor = await requireUser()
-  const page = pageNumber(form.get('page'))
-  const path = page > 1 ? `/admin?reports=${page}` : '/admin'
+  const path = shownPages(form)
   await perform(path, async () => {
-    const action = form.get('decision')
-    if (action === 'suspend') {
-      await store.suspend(actor.id, id(form, 'subject'))
-      return
-    }
-    if (action !== 'resolve') throw new InputError('Invalid action.')
+    if (form.get('decision') !== 'resolve') throw new InputError('Invalid action.')
     await transaction(async (client) => {
       await store.requireMember(actor.id, client, true)
       await client.query('update peermock.reports set resolved_at=now() where id=$1 and resolved_at is null', [id(form)])
     })
   })
   flash(path, 'done', 'Report updated.')
+}
+
+export async function suspendAccount(form: FormData) {
+  const actor = await requireUser()
+  const path = shownPages(form)
+  const changed = await perform(path, () => store.suspend(actor.id, id(form, 'subject')))
+  flash(path, 'done', changed ? 'Account suspended.' : 'This account was already suspended.')
+}
+
+export async function restoreAccess(form: FormData) {
+  const actor = await requireUser()
+  const path = shownPages(form)
+  const changed = await perform(path, () => store.restore(actor.id, id(form)))
+  flash(path, 'done', changed ? 'Access restored.' : 'This member’s access was already restored.')
 }
 
 export async function rotateInvite() {

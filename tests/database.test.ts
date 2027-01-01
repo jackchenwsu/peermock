@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { Client } from 'pg'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { moderate } from '../app/actions'
+import { moderate, restoreAccess } from '../app/actions'
 import { GET as downloadCalendar } from '../app/mock/[id]/calendar/route'
 import { GET as readFeedback } from '../app/mock/[id]/feedback/route'
 import MockPage from '../app/mock/[id]/page'
@@ -752,5 +752,94 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
     assert.ok(after.find(({ id }) => id === newest.id)!.resolved_at)
     const last = await page(3)
     assert.deepEqual([last.reports.length, last.openReports], [size, { total: size * 2, page: 2, pages: 2 }])
+  })
+
+  await t.test('restoring access brings back no session, and only admins can do it or see the list', async (t) => {
+    const add = async (nickname: string, isAdmin = false) => {
+      const actor = randomUUID()
+      await admin.query('insert into auth.users (id,email) values ($1,$2)', [actor, `${actor}@example.test`])
+      await admin.query(`insert into peermock.members (id,admin,nickname,approved_at,company,title) values ($1,$2,$3,now(),'Example','Engineer')`, [actor, isAdmin, nickname])
+      return actor
+    }
+    await admin.query('update peermock.members set suspended=false where suspended')
+    assert.deepEqual((await store.adminData(reviewer)).suspended, [])
+
+    const [member, partner] = [await add('Robin'), await add('Casey')]
+    const at = (hours: number) => ({ ...slot, startsAt: new Date(Date.now() + hours * 3600000) })
+    const publish = async (host: string, hours: number) => {
+      await store.publish(host, at(hours))
+      return (await store.openSlots(reviewer, [])).find(({ host_id, starts_at }) => host_id === host && Math.abs(starts_at.getTime() - at(hours).startsAt.getTime()) < 60000)!.id
+    }
+    const [unbooked, hosted, attended] = [await publish(member, 30), await publish(member, 40), await publish(partner, 50)]
+    const bookings = [await store.claim(partner, hosted), await store.claim(member, attended)]
+    const sessions = async () => ({
+      slots: (await admin.query('select * from peermock.slots where id=any($1) order by id', [[unbooked, hosted, attended]])).rows,
+      bookings: (await admin.query('select * from peermock.bookings where id=any($1) order by id', [bookings])).rows,
+      notifications: (await admin.query('select * from peermock.notifications where member_id=any($1) order by id', [[member, partner]])).rows,
+    })
+    assert.equal(await store.suspend(reviewer, member), true)
+    const canceled = await sessions()
+    assert.ok(canceled.slots.every(({ withdrawn_at }) => withdrawn_at) && canceled.bookings.every(({ canceled_at }) => canceled_at))
+    assert.equal(await store.suspend(reviewer, member), false, 'already suspended')
+    assert.deepEqual(await sessions(), canceled)
+
+    const { suspended } = await store.adminData(reviewer)
+    assert.deepEqual(suspended, [{ id: member, nickname: 'Robin', company: 'Example', title: 'Engineer', total: 1, page: 1 }])
+
+    Object.assign(process.env, { NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:1', NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'test-key' })
+    let actor = ''
+    t.mock.method(globalThis, 'fetch', async () => Response.json({ id: actor }))
+    t.mock.method(headers, 'cookies', async () => {
+      const session = { access_token: 'test', refresh_token: 'test', expires_at: Date.now() / 1000 + 3600, user: { id: actor } }
+      return { getAll: () => [{ name: 'sb-127-auth-token', value: JSON.stringify(session) }] }
+    })
+    const restore = async (by: string, expected: string) => {
+      actor = by
+      const form = new FormData()
+      form.set('id', member)
+      await assert.rejects(restoreAccess(form), (redirect: { digest?: string }) => {
+        assert.equal(decodeURIComponent(redirect.digest?.split(';')[2] ?? ''), expected)
+        return true
+      })
+    }
+    const formerAdmin = await add('Former', true)
+    await admin.query('update peermock.members set suspended=true where id=$1', [formerAdmin])
+    for (const other of [partner, pending, outsider, member, formerAdmin]) {
+      await assert.rejects(store.adminData(other), /permission to perform/)
+      await restore(other, '/admin?error=You don’t have permission to perform this action.')
+    }
+    assert.equal((await store.member(member)).suspended, true)
+
+    const before = await store.member(member)
+    await restore(reviewer, '/admin?done=Access restored.')
+    assert.deepEqual(await store.member(member), { ...before, suspended: false })
+    await restore(reviewer, '/admin?done=This member’s access was already restored.')
+    assert.deepEqual(await sessions(), canceled, 'nothing comes back and nobody is emailed')
+    assert.ok((await store.openSlots(partner, [])).every(({ id }) => ![unbooked, hosted, attended].includes(id)))
+    for (const booking of bookings) assert.equal(await store.bookingDetail(member, booking), undefined)
+    await publish(member, 30)
+
+    // Admin accounts are never suspended here, so they are not restored here either.
+    assert.deepEqual((await store.adminData(reviewer)).suspended, [])
+    await assert.rejects(store.restore(reviewer, formerAdmin), /Record not found/)
+    await assert.rejects(store.restore(reviewer, randomUUID()), /Record not found/)
+  })
+
+  await t.test('admins can page through every suspended member', async () => {
+    const size = store.suspendedPerPage
+    for (let index = 0; index <= size; index++) {
+      const actor = randomUUID()
+      await admin.query('insert into auth.users (id,email) values ($1,$2)', [actor, `${actor}@example.test`])
+      await admin.query('insert into peermock.members (id,nickname,approved_at,suspended) values ($1,$2,now(),true)', [actor, index % 2 ? 'casey' : 'Blair'])
+    }
+    const [first, last] = [await store.adminData(reviewer, 1, 1), await store.adminData(reviewer, 1, 9)]
+    assert.deepEqual([first.suspended.length, first.suspendedMembers], [size, { total: size + 1, page: 1, pages: 2 }])
+    assert.deepEqual([last.suspended.length, last.suspendedMembers], [1, { total: size + 1, page: 2, pages: 2 }])
+    const all = [...first.suspended, ...last.suspended]
+    assert.equal(new Set(all.map(({ id }) => id)).size, size + 1)
+    assert.deepEqual(all.map(({ nickname }) => nickname), all.map(({ nickname }) => nickname).sort())
+    await store.restore(reviewer, last.suspended[0].id)
+    const { suspendedMembers } = await store.adminData(reviewer, 1, 2)
+    assert.deepEqual(suspendedMembers, { total: size, page: 1, pages: 1 })
   })
 })

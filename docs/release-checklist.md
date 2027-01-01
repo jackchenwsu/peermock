@@ -81,6 +81,19 @@ Use the demo session with the topic `Teamwork`. It has already ended, and both m
 - [ ] **Alex:** choose **Completed**, enter a different note and save. The page says "Both partners marked this session complete".
 - [ ] **Sam:** reload. Alex's note is there, and Sam's own answers are still in the form.
 
+## Suspend a member and restore access
+
+Suspending cancels all of Sam's upcoming sessions and bookings, including the demo session `URL shortener`. Setup does not bring them back, so do this last if you still need them. The steps use three sign-ins. Open a third browser profile for `admin@example.test`, or switch accounts in one profile.
+
+- [ ] **Sam:** publish a session a few days from now.
+- [ ] **Alex:** open the past `Teamwork` session and report it with a fictional reason.
+- [ ] **Admin:** under **Open reports**, select **Suspend reported account** on that report. The dialog names Sam and says that upcoming sessions and bookings will be canceled. Select **Keep account active**. Nothing changes.
+- [ ] **Admin:** select **Suspend reported account** again and confirm with **Suspend account**. The page says "Account suspended.", the report says that Sam's account is suspended, and Sam is under **Suspended members** with a company and job title.
+- [ ] **Sam:** reload. The page says "Account suspended".
+- [ ] **Admin:** select **Restore access**. The page says "Access restored." and Sam is no longer under **Suspended members**.
+- [ ] **Sam:** reload. The member pages are back, and the session you published is still **Canceled** under **Past and canceled**.
+- [ ] **Admin:** select **Mark as resolved** on the report.
+
 ## Check the Send feedback link
 
 This link in the page footer is for public comments about PeerMock. It is not the private feedback above.

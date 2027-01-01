@@ -323,8 +323,9 @@ export async function respond(
   })
 }
 
+// Returns false if the member was already suspended.
 export async function suspend(actor: string, subject: string) {
-  await transaction(async (client) => {
+  return transaction(async (client) => {
     await requireMember(actor, client, true)
     const target = await member(subject, client)
     if (!target || target.admin) throw new InputError('This account cannot be suspended.')
@@ -337,21 +338,35 @@ export async function suspend(actor: string, subject: string) {
     await client.query(`
       update peermock.slots set withdrawn_at=now() where host_id=$1 and starts_at>now() and withdrawn_at is null
     `, [subject])
+    return !target.suspended
+  })
+}
+
+// Changes only the member's access: what suspending canceled stays canceled, and nobody is emailed.
+// Like suspending, it is not for admin accounts. Returns false if the member was not suspended.
+export async function restore(actor: string, subject: string) {
+  return transaction(async (client) => {
+    await requireMember(actor, client, true)
+    const target = await member(subject, client)
+    if (!target || target.admin) throw new InputError('Record not found.')
+    await client.query('update peermock.members set suspended=false where id=$1', [subject])
+    return target.suspended
   })
 }
 
 export const reportsPerPage = 25
+export const suspendedPerPage = 25
 
-// A page past the end shows the last one, so resolving its only report never leaves an empty page.
-export async function adminData(actor: string, reportsPage = 1) {
+// A page past the end shows the last one, so resolving its only report or restoring its only member never leaves an empty page.
+export async function adminData(actor: string, reportsPage = 1, suspendedPage = 1) {
   await requireMember(actor, undefined, true)
-  const [applications, reports, slots, metrics] = await Promise.all([
+  const [applications, reports, suspended, slots, metrics] = await Promise.all([
     db().query<Application>(`
       select a.*,m.nickname from peermock.applications a join peermock.members m on m.id=a.member_id
       where a.status='pending' and not m.suspended order by a.submitted_at limit 100
     `),
-    db().query<{id: string; subject_id: string; reporter: string; subject: string; reason: string; created_at: Date; total: number; page: number}>(`
-      select r.id,r.subject_id,a.nickname as reporter,p.nickname as subject,r.reason,r.created_at,r.total,r.page from (
+    db().query<{id: string; subject_id: string; reporter: string; subject: string; subject_suspended: boolean; reason: string; created_at: Date; total: number; page: number}>(`
+      select r.id,r.subject_id,a.nickname as reporter,p.nickname as subject,p.suspended as subject_suspended,r.reason,r.created_at,r.total,r.page from (
         select *,(count(*) over ())::int as total,
           ((row_number() over (order by created_at,id)-1)/$2+1)::int as page
         from peermock.reports where resolved_at is null
@@ -359,6 +374,14 @@ export async function adminData(actor: string, reportsPage = 1) {
       join peermock.members a on a.id=r.reporter_id join peermock.members p on p.id=r.subject_id
       where r.page=least($1::int,(r.total-1)/$2+1) order by r.created_at,r.id
     `, [reportsPage, reportsPerPage]),
+    db().query<Pick<Member, 'id' | 'nickname' | 'company' | 'title'> & { total: number; page: number }>(`
+      select * from (
+        select id,nickname,company,title,(count(*) over ())::int as total,
+          ((row_number() over (order by lower(nickname),id)-1)/$2+1)::int as page
+        from peermock.members where suspended and not admin
+      ) m
+      where page=least($1::int,(total-1)/$2+1) order by lower(nickname),id
+    `, [suspendedPage, suspendedPerPage]),
     db().query<Slot>(`
       select s.id,s.starts_at,s.kind,m.nickname from peermock.slots s join peermock.members m on m.id=s.host_id
       where ${notClosed} and s.starts_at>clock_timestamp() order by s.starts_at limit 100
@@ -384,9 +407,12 @@ export async function adminData(actor: string, reportsPage = 1) {
         (select count(*) from peermock.notifications where failed_at is not null)::int as mail_failed
     `),
   ])
-  const { total, page } = reports.rows[0] ?? { total: 0, page: 1 }
+  const paging = ([first]: { total: number; page: number }[], size: number) => {
+    const { total, page } = first ?? { total: 0, page: 1 }
+    return { total, page, pages: Math.max(1, Math.ceil(total / size)) }
+  }
   return {
-    applications: applications.rows, reports: reports.rows, slots: slots.rows, metrics: metrics.rows[0],
-    openReports: { total, page, pages: Math.max(1, Math.ceil(total / reportsPerPage)) },
+    applications: applications.rows, reports: reports.rows, suspended: suspended.rows, slots: slots.rows, metrics: metrics.rows[0],
+    openReports: paging(reports.rows, reportsPerPage), suspendedMembers: paging(suspended.rows, suspendedPerPage),
   }
 }

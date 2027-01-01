@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
-import { Children, createElement, isValidElement, type ComponentProps, type ReactElement, type ReactNode } from 'react'
+import { Children, cloneElement, createElement, isValidElement, type ComponentProps, type ReactElement, type ReactNode } from 'react'
 import { Pool } from 'pg'
-import { cancelSlot } from '../app/actions'
+import { cancelSlot, suspendAccount } from '../app/actions'
 import Admin from '../app/admin/page'
 import { CancelDialog } from '../app/cancel-dialog'
+import { ConfirmDialog } from '../app/confirm-dialog'
 import { installDom, type Element } from './dom'
 
 // React checks for a DOM when it loads, so install one first.
@@ -22,13 +23,13 @@ Object.assign(process.env, {
 
 type Props = ComponentProps<typeof CancelDialog>
 
-function dialogs(node: ReactNode): ReactElement<Props>[] {
-  return Children.toArray(node).flatMap((child) => !isValidElement<{ children?: ReactNode }>(child) ? []
-    : child.type === CancelDialog ? [child as ReactElement<Props>] : dialogs(child.props.children))
+function dialogs(node: ReactNode): ReactElement<{ action: unknown }>[] {
+  return Children.toArray(node).flatMap((child) => !isValidElement<{ action: unknown; children?: ReactNode }>(child) ? []
+    : child.type === CancelDialog || child.type === ConfirmDialog ? [child] : dialogs(child.props.children))
 }
 
-// The dialog as the admin page sets it up for one upcoming session.
-async function adminProps(t: TestContext) {
+// The dialogs as the admin page sets them up for one open report and one upcoming session.
+async function adminDialogs(t: TestContext) {
   const actor = { id: '00000000-0000-4000-8000-000000000001', email: 'admin@example.test' }
   const session = { access_token: 'test', refresh_token: 'test', expires_at: Date.now() / 1000 + 3600, user: actor }
   const cookie = { name: 'sb-127-auth-token', value: JSON.stringify(session) }
@@ -37,6 +38,7 @@ async function adminProps(t: TestContext) {
   t.mock.method(Pool.prototype, 'query', async (sql: string) => {
     if (sql.includes('from peermock.members where id=$1')) return { rows: [{ ...actor, admin: true, approved_at: new Date() }] }
     if (sql.includes('as pending')) return { rows: [{}] }
+    if (sql.includes('from peermock.reports')) return { rows: [{ id: 'report', subject_id: 'sam', reporter: 'Alex', subject: 'Sam', reason: 'No link.', created_at: new Date(), total: 1, page: 1 }] }
     if (!sql.includes('from peermock.slots')) return { rows: [] }
     return { rows: [{ id: 'slot', kind: 'Coding', nickname: 'Alex', starts_at: new Date('2030-01-16T12:00:00.000Z') }] }
   })
@@ -44,20 +46,22 @@ async function adminProps(t: TestContext) {
   const { window } = globalThis
   Reflect.deleteProperty(globalThis, 'window')
   const found = dialogs(await Admin({ searchParams: Promise.resolve({}) }).finally(() => { globalThis.window = window }))
-  assert.equal(found.length, 1)
-  assert.equal(found[0].props.action, cancelSlot)
-  return found[0].props
+  assert.deepEqual(found.map(({ props }) => props.action), [suspendAccount, cancelSlot])
+  return found
 }
+
+const suspendDialog = async (t: TestContext) => (await adminDialogs(t))[0] as ReactElement<ComponentProps<typeof ConfirmDialog>>
+const adminProps = async (t: TestContext) => (await adminDialogs(t))[1] as ReactElement<Props>
 
 // React finishes effects and form actions over a few turns of the event loop.
 async function settle() {
   for (let turn = 0; turn < 10; turn++) await new Promise((resolve) => setImmediate(resolve))
 }
 
-const mine = (hosting: boolean): Props =>
-  ({ action: cancelSlot, id: 'slot', booking: 'booking', partner: 'Sam', kind: 'Coding', iso: '2030-01-16T12:00:00.000Z', hosting })
+const member = (hosting: boolean) => createElement(CancelDialog,
+  { action: cancelSlot, id: 'slot', booking: 'booking', partner: 'Sam', kind: 'Coding', iso: '2030-01-16T12:00:00.000Z', hosting })
 
-async function mount(t: TestContext, props: Props = mine(false)) {
+async function mount(t: TestContext, shown: ReactElement<Props> | ReactElement<ComponentProps<typeof ConfirmDialog>> = member(false)) {
   const zone = process.env.TZ
   process.env.TZ = 'America/Los_Angeles'
   const sent: [string, FormDataEntryValue][][] = []
@@ -68,8 +72,7 @@ async function mount(t: TestContext, props: Props = mine(false)) {
     if (zone === undefined) delete process.env.TZ
     else process.env.TZ = zone
   })
-  flushSync(() => root.render(createElement(CancelDialog, {
-    ...props,
+  flushSync(() => root.render(cloneElement(shown as ReactElement<{ action: Props['action'] }>, {
     action: (form) => {
       sent.push([...form])
       return new Promise<void>((resolve) => { answer = resolve })
@@ -122,7 +125,7 @@ test('opening, keeping and dismissing submit nothing', async (t) => {
 })
 
 test('confirming submits the original values once and holds the dialog until the answer', async (t) => {
-  const { open, isOpen, press, finish, dialog, keep, confirm, sent } = await mount(t, mine(true))
+  const { open, isOpen, press, finish, dialog, keep, confirm, sent } = await mount(t, member(true))
   open()
   await press()
   await press()
@@ -158,9 +161,29 @@ test('the admin page names the host, type and local time and submits its origina
   assert.deepEqual(sent, [[['id', 'slot'], ['admin', 'true']]])
 })
 
+test('suspending asks first, says what will be canceled and submits once', async (t) => {
+  const { trigger, open, isOpen, press, finish, keep, confirm, dialog, sent } = await mount(t, await suspendDialog(t))
+  assert.equal(dialog.all('h2')[0].text, 'Suspend this account?')
+  assert.equal(dialog.all('p')[0].text, 'Sam won’t be able to use member pages. Their upcoming sessions and bookings will be canceled, '
+    + 'and we’ll email both partners about each canceled booking. You can restore their access later, but what was canceled stays canceled.')
+  assert.deepEqual([trigger.text, keep.text, confirm.text], ['Suspend reported account', 'Keep account active', 'Suspend account'])
+  // Without scripts the button must do nothing, rather than suspend unconfirmed.
+  assert.equal(trigger.attributes.get('type'), 'button')
+  open()
+  flushSync(() => keep.dispatch('click'))
+  assert.ok(!isOpen())
+  assert.deepEqual(sent, [])
+  open()
+  await press()
+  assert.ok(dialog.text.includes('Suspending account…'))
+  await press()
+  await finish()
+  assert.deepEqual(sent, [[['subject', 'sam'], ['page', '1'], ['suspended', '1']]])
+})
+
 for (const [who, props] of [
-  ['host', async () => mine(true)], ['guest', async () => mine(false)], ['admin', adminProps],
-] as [string, (t: TestContext) => Promise<Props>][]) {
+  ['host', async () => member(true)], ['guest', async () => member(false)], ['admin', adminProps], ['suspending', suspendDialog],
+] as [string, (t: TestContext) => Promise<ReturnType<typeof member>>][]) {
   test(`the clicks that open the dialog cannot confirm or close it: ${who}`, async (t) => {
     // Each entry is [detail, time]. The first click opens the dialog and the rest land inside it.
     const sequences = {

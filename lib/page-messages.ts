@@ -58,6 +58,10 @@ const done = [
   'Report submitted.',
   'Application updated.',
   'Report updated.',
+  'Account suspended.',
+  'This account was already suspended.',
+  'Access restored.',
+  'This member’s access was already restored.',
   'Invite code rotated.',
 ] as const
 
