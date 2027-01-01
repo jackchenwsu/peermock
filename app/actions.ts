@@ -245,7 +245,8 @@ export type FeedbackDraft = store.Feedback
 
 export async function saveFeedback(_previous: Answer<FeedbackDraft>, form: FormData) {
   const owner = takeOwnFields(form)
-  const draft = { outcome: field(form, 'outcome'), note: multiline(form, 'note'), version: field(form, 'version') }
+  // An empty version always comes first. Alone, it means that the form lost the one it started from.
+  const draft = { outcome: field(form, 'outcome'), note: multiline(form, 'note'), version: String(form.getAll('version').at(-1) ?? '') }
   return respond(form, owner, draft, 'You’re signed out. Sign in again in another tab, then save here.', 'Feedback saved.', () => {
     if (!['completed', 'no_show'].includes(draft.outcome)) throw new InputError('Choose a session outcome.')
     return { outcome: draft.outcome, note: text(form, 'note', 'feedback', 1200, 0), version: draft.version }

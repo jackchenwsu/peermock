@@ -111,6 +111,7 @@ class Option extends Element {
 }
 
 class Select extends Element {
+  multiple = false
   constructor() {
     super('SELECT')
     Object.defineProperty(this, 'value', {
@@ -138,7 +139,10 @@ class FormDataOfForm extends FormData {
   constructor(form?: Element) {
     super()
     for (const tag of ['input', 'select', 'textarea']) {
-      for (const field of form?.all(tag) ?? []) this.append(field.name || field.attributes.get('name')!, field.value)
+      for (const field of form?.all(tag) ?? []) {
+        const values = field instanceof Select && field.multiple ? field.options.filter((option) => option.selected).map((option) => option.value) : [field.value]
+        for (const value of values) this.append(field.name || field.attributes.get('name')!, value)
+      }
     }
   }
 }

@@ -109,6 +109,24 @@ async function restoredForm(context, reader, app, scripts) {
   await page.close()
 }
 
+// The browser can also put an earlier version back that the member did not change. The page has to say so before any save.
+async function olderText(context, app) {
+  const [before, newer] = [`Older ${run}`, `Newest ${run}`]
+  await store(context, app, before)
+  const page = await openSession(context, app)
+  await page.goto(new URL('/privacy', app).href)
+  await store(context, app, newer)
+  await page.goBack()
+  await note(page).waitFor()
+  await started(page)
+  if (await note(page).inputValue() !== before) throw new SmokeError('The browser did not put the older text back, so this check proves nothing.')
+  await expectPage(page, page.getByText('This form doesn’t match your saved feedback.'))
+  await expectPage(page, page.locator('div.notice').filter({ hasText: 'Your saved feedback' }).getByText(newer, { exact: true }))
+  await save(page)
+  await expectChoice(page, context, app, `completed: ${newer}`, `completed: ${before}`)
+  await page.close()
+}
+
 async function feedback(browser, app, mailpit) {
   const page = await openPage(browser)
   await signIn(page, app, mailpit)
@@ -118,6 +136,7 @@ async function feedback(browser, app, mailpit) {
   const problems = []
   for (const [name, check] of [
     ['Edit after a lost answer while another tab saved the same text', () => sameText(context, app)],
+    ['Return to older text after newer feedback was saved', () => olderText(context, app)],
     ['Return to unsent changes after newer feedback was saved', () => restoredForm(context, context, app, true)],
     ['Return to unsent changes after newer feedback was saved, without JavaScript', () => restoredForm(plain, context, app, false)],
   ]) {

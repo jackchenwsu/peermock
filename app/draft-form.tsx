@@ -5,9 +5,12 @@ import type { Answer, Rejected } from './actions'
 import { ownField } from '@/lib/domain'
 import type { Messages } from '@/lib/page-messages'
 import { showDone } from './page-notice'
-import { onSignInEnd } from './member-guard'
+import { onReturn, onSignInEnd } from './member-guard'
 
 const unconfirmed = 'We couldn’t confirm that this was saved. What you wrote is still here. Check your connection and try again.'
+// Sent nothing, so these can't say that something was not saved. The form can't tell an older version from unsaved changes.
+const different = 'This form doesn’t match your saved feedback. It may hold an older version or changes you haven’t saved. Compare the two before you save, or use the saved version.'
+const unchecked = 'We couldn’t check for newer saved feedback, so this form may show an older version. Check your connection, then open this session again.'
 
 // Every field, so a changed outcome counts as much as changed text.
 type Content = Record<string, string>
@@ -39,6 +42,9 @@ const arrived = (send: Send, stored: Content) => same({ ...send.content, ...stor
 // Stored content also stays while a save is unsure, because Next.js keeps showing the page from before it.
 const sends = new Map<string, Send>()
 onSignInEnd(() => sends.clear())
+
+// Forms this document has shown before. Next.js can show such a page again as it was, without asking the server.
+const opened = new Set<string>()
 
 type Status = { error: string; stored?: Content } | { saved: Content } | { waiting: Content }
 
@@ -73,6 +79,14 @@ export function useDraftForm<Draft extends Content>({ action, member, id, button
   const [changed, setChanged] = useState(false)
   const element = useRef<HTMLFormElement>(null)
   const notice = useRef<HTMLParagraphElement>(null)
+  // What the page found out by itself: stored feedback the form didn't start from, or that it couldn't check.
+  const [found, setFound] = useState<{ notice: string; stored?: Content; matches?: boolean } | null>(null)
+  // The stored version the member was asked about after a save, so the next save may replace it.
+  // It stays out of the form, because a browser that restores the form would restore it without the question.
+  const asked = useRef<string>(undefined)
+  // The page can be older than the version the form has, until the server is asked.
+  const kept = useRef<boolean>(undefined)
+  const reading = useRef(0)
   // The stored version the form was last known to show, or null after the member sends or types something else.
   const shown = useRef<Content>(null)
 
@@ -80,7 +94,7 @@ export function useDraftForm<Draft extends Content>({ action, member, id, button
     if (rejected) window.history.replaceState(null, '', path)
   }, [rejected, path])
 
-  useEffect(() => { notice.current?.scrollIntoView({ block: 'nearest' }) }, [answer])
+  useEffect(() => { notice.current?.scrollIntoView({ block: 'nearest' }) }, [answer, found])
 
   function fill(next: Content) {
     const form = element.current!
@@ -98,7 +112,14 @@ export function useDraftForm<Draft extends Content>({ action, member, id, button
   function setVersion(version: string) {
     const choice = element.current!.elements.namedItem(ownField('version', member)) as HTMLSelectElement
     choice.options[1].value = version
-    choice.value = version
+    for (const option of choice.options) option.selected = true
+    asked.current = undefined
+    setFound(null)
+  }
+
+  function content() {
+    const current = read(element.current!)
+    return asked.current ? { ...current, version: asked.current } : current
   }
 
   async function follow(send: Send) {
@@ -118,8 +139,10 @@ export function useDraftForm<Draft extends Content>({ action, member, id, button
       if (stored && send.before && !rejection?.stored) sends.set(key, send.before)
     }
     // Only the server knows which version this save became, or which one the member is about to see.
-    const version = rejection ? rejection.stored?.version : result && 'saved' in result ? result.saved : undefined
-    if (version) setVersion(version)
+    if (rejection?.stored) {
+      asked.current = rejection.stored.version
+      setFound(null)
+    } else if (result && 'saved' in result && result.saved) setVersion(result.saved)
     const differs = !same(send.content, read(element.current))
     setChanged(differs)
     onAnswer?.(saved && !differs)
@@ -140,30 +163,67 @@ export function useDraftForm<Draft extends Content>({ action, member, id, button
 
   // Going back can show a page from before a save, and the stored version arrives later. Show it unless the member typed something else.
   // Then the form keeps the version it started from, also when the newer one looks like something sent from here. The server asks.
-  const latest = stored && JSON.stringify({ id, ...stored })
-  useEffect(() => {
-    if (!latest) return
-    const form = element.current!
-    const next = JSON.parse(latest) as Content
-    const current = read(form)
-    const untouched = same(next, current) || Boolean(shown.current && same(shown.current, current))
+  function arrive(next: Content, current = true) {
+    const now = content()
+    const untouched = same(next, now) || Boolean(shown.current && same(shown.current, now))
     shown.current = null
-    if (!untouched) return
+    if (!untouched) {
+      // The answer to a save says which version it became.
+      if (!current || latestSend.current?.state === 'sending') return
+      if (!next.outcome || now.version === next.version) return setFound(null)
+      setFound({ notice: different, stored: next })
+      // An earlier question was about another version.
+      return setAnswer((last) => last && 'error' in last && last.stored ? null : last)
+    }
     fill(next)
     const send = sends.get(key)
     if (send?.state !== 'unsure' || !arrived(send, next)) return
     sends.delete(key)
     setAnswer(null)
+  }
+
+  const latest = stored && JSON.stringify({ id, ...stored })
+  useEffect(() => {
+    if (!latest) return
+    const next = JSON.parse(latest) as Content
+    kept.current ??= opened.has(key)
+    arrive(next, !kept.current)
+    kept.current = false
+    if (document.readyState === 'complete') return
+    // Until then, the browser can still put back what an earlier visit had in the form.
+    const loaded = () => { if (!latestSend.current) arrive(next) }
+    window.addEventListener('load', loaded)
+    return () => window.removeEventListener('load', loaded)
   }, [latest, member])
+
+  // Asks the server what is stored now, for a page that comes back without having been loaded again.
+  async function check() {
+    const turn = ++reading.current
+    const send = latestSend.current
+    const state = send?.state
+    const next: Content | undefined = await fetch(`${path}/feedback`, { cache: 'no-store', signal: AbortSignal.timeout(10_000) })
+      .then((response) => response.ok ? response.json() : undefined).catch(() => undefined)
+    // A save since then knows better.
+    if (!element.current || turn !== reading.current || state === 'sending' || latestSend.current !== send || send?.state !== state) return
+    if (next?.member === member) return arrive({ id, outcome: next.outcome, note: next.note, version: next.version })
+    if (read(element.current).outcome) setFound({ notice: unchecked })
+  }
+
+  useEffect(() => {
+    if (!stored) return
+    if (opened.has(key)) void check()
+    opened.add(key)
+    return onReturn(() => void check())
+  }, [key])
 
   // Calling the action here, not through the form, leaves the fields exactly as typed.
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const content = read(event.currentTarget)
+    const sent = content()
     const sending = latestSend.current
     if (sending?.state === 'sending') {
       // A double click sends once. Anything newer has to wait for the answer, and the member is told so.
-      if (same(sending.content, content)) return
+      if (same(sending.content, sent)) return
       setChanged(true)
       return setAnswer({ waiting: sending.content })
     }
@@ -173,7 +233,9 @@ export function useDraftForm<Draft extends Content>({ action, member, id, button
     // The address may still say that something earlier worked.
     if (window.location.search) window.history.replaceState(null, '', path)
     shown.current = null
-    const send: Send = { content, result: action(null, new FormData(event.currentTarget)).catch(() => undefined), state: 'sending', before: sends.get(key) }
+    const data = new FormData(event.currentTarget)
+    if (asked.current) data.set(ownField('version', member), asked.current)
+    const send: Send = { content: sent, result: action(null, data).catch(() => undefined), state: 'sending', before: sends.get(key) }
     latestSend.current = send
     sends.set(key, send)
     void follow(send)
@@ -181,6 +243,8 @@ export function useDraftForm<Draft extends Content>({ action, member, id, button
 
   // Going back to the version that was sent leaves nothing unsaved.
   function onInput(event: FormEvent<HTMLFormElement>) {
+    const matches = Boolean(found?.stored && same(found.stored, read(event.currentTarget)))
+    if (found && matches !== Boolean(found.matches)) setFound({ ...found, matches })
     if (!answer || 'error' in answer) return
     setChanged(!same('saved' in answer ? answer.saved : answer.waiting, read(event.currentTarget)))
   }
@@ -189,16 +253,17 @@ export function useDraftForm<Draft extends Content>({ action, member, id, button
     draft: rejected?.draft ?? resumed?.content as Draft | undefined,
     form: { ref: element, action: post, onSubmit, onInput },
     // Feedback that is stored instead of what the form holds, for the member to compare.
-    newer: answer && 'error' in answer ? answer.stored : undefined,
+    newer: found?.stored ? found.matches ? undefined : found.stored : answer && 'error' in answer ? answer.stored : undefined,
     use(next: Content) {
       fill(next)
       setAnswer(null)
     },
     // Browsers apply autoFocus only when the page loads with the error.
-    message: answer && ('error' in answer
+    message: answer && 'error' in answer
       ? <p ref={notice} className="notice error" role="alert" tabIndex={-1} autoFocus>{answer.error}</p>
-      : changed && <p key={Object.keys(answer)[0]} ref={notice} className="notice" role="alert">{'saved' in answer
+      : answer && changed ? <p key={Object.keys(answer)[0]} ref={notice} className="notice" role="alert">{'saved' in answer
         ? `Your earlier version was saved. Your newer changes are not saved yet. Press “${button}” again to save them.`
-        : `Your newer changes were not sent, because your earlier version is still being saved. When that finishes, press “${button}” again.`}</p>),
+        : `Your newer changes were not sent, because your earlier version is still being saved. When that finishes, press “${button}” again.`}</p>
+      : found && !found.matches && <p key="found" ref={notice} className="notice" role="alert">{found.notice}</p>,
   }
 }

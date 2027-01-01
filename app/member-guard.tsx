@@ -25,6 +25,14 @@ export function onSignInEnd(run: () => void) {
   forget = run
 }
 
+let returned = () => {}
+
+// For what a page has to load again. Runs when the browser brought the page back and its member is confirmed.
+export function onReturn(run: () => void) {
+  returned = run
+  return () => { returned = () => {} }
+}
+
 function set(next: State) {
   const changed = next.member && next.member !== state.member
   state = next
@@ -58,7 +66,12 @@ async function check() {
   }
   if (current !== attempt) return
   if (member !== last) forget()
-  if (!shown || member === shown) return set({ member, status: 'checking' })
+  if (!shown || member === shown) {
+    const back = shown && restored
+    set({ member, status: 'checking' })
+    if (back) returned()
+    return
+  }
   // A page that stayed open keeps unsaved text for its member, who may sign in again in another tab.
   if (!member && !restored) return set({ member, status: 'signed-out' })
   set({ member: null, status: 'removed' })

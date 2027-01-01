@@ -67,7 +67,7 @@ Each run uses a new address and profile URL, so you can repeat it without a rese
 
 ### Check saving feedback in a browser
 
-`npm run smoke:feedback` checks in a real browser that feedback is never replaced without asking. It covers a save whose answer is lost while another tab saves the same text, and unsent changes that the browser puts back after newer feedback was saved, with and without JavaScript. Install the browser, start the local services and stop `npm run dev:local` as for the check above. The same limits apply, and CI does not run it either.
+`npm run smoke:feedback` checks in a real browser that feedback is never replaced without asking. It covers a save whose answer is lost while another tab saves the same text, older text that the browser puts back after newer feedback was saved, which the page has to point out before any save, and unsent changes that it puts back, with and without JavaScript. Install the browser, start the local services and stop `npm run dev:local` as for the check above. The same limits apply, and CI does not run it either.
 
 ```sh
 npm_config_update_notifier=false npm run smoke:feedback

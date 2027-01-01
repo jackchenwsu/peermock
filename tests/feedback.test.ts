@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { act, createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { Pool } from 'pg'
 import { reportBooking, saveFeedback } from '../app/actions'
 import { ownField } from '../lib/domain'
@@ -327,7 +328,8 @@ let pages = 0
 function page(t: TestContext, { stored = { outcome: '', note: '' } } = {}) {
   const waiting: { resolve: () => void; reject: (error: Error) => void }[] = []
   const first = stored.outcome ? 'v0' : '0'
-  const server: { stored?: Feedback } = { stored: stored.outcome ? { ...stored, version: first } : undefined }
+  // Without `reads`, a page that comes back can't ask what is stored.
+  const server: { stored?: Feedback; reads: boolean; asked: number; meanwhile?: () => void } = { stored: stored.outcome ? { ...stored, version: first } : undefined, reads: true, asked: 0 }
   let lose = false
   // Feedback that was sent without an answer stays in the browser tab, so each test has its own page.
   const id = booking.replace(/...$/, String(100 + ++pages))
@@ -335,6 +337,12 @@ function page(t: TestContext, { stored = { outcome: '', note: '' } } = {}) {
     answer: () => new Promise<void>((resolve, reject) => waiting.push({ resolve, reject })),
     commit: async () => { if (lose) { lose = false; throw new Error('Connection lost') } },
     feedback: server,
+  })
+  t.mock.method(globalThis, 'fetch', async (url: unknown) => {
+    if (url !== `/mock/${id}/feedback`) return Response.json(actor)
+    server.asked++
+    server.meanwhile?.()
+    return server.reads ? Response.json({ member: actor.id, outcome: '', note: '', version: '0', ...server.stored }) : new Response(null, { status: 503 })
   })
   // Feedback that is not what the server has now comes from a page the browser kept.
   const versioned = (feedback: { outcome: string; note: string }) => ({
@@ -361,7 +369,11 @@ function page(t: TestContext, { stored = { outcome: '', note: '' } } = {}) {
     for (let turn = 0; turn < 10; turn++) await new Promise((resolve) => setImmediate(resolve))
   })
   return {
-    saved, waiting, show, server,
+    saved, waiting, show, server, settle,
+    // The form's stored version. Empty when a browser restored the form and the version was no longer in the page.
+    get version() { return String(this.versions.at(-1)) },
+    get versions() { return new FormData(this.feedback as never).getAll(ownField('version', actor.id)) },
+    forget() { Object.assign(container.all('option')[1], { selected: false }) },
     get feedback() { return container.all('form')[0] },
     get reporting() { return container.all('form')[1] },
     get note() { return container.all('textarea')[0] },
@@ -586,6 +598,113 @@ for (const [name, answerFirst] of [['before', false], ['after', true]] as const)
   })
 }
 
+const different = 'This form doesn’t match your saved feedback. It may hold an older version or changes you haven’t saved. Compare the two before you save, or use the saved version.'
+const unchecked = 'We couldn’t check for newer saved feedback, so this form may show an older version. Check your connection, then open this session again.'
+const copy = 'Your saved feedback · CompletedNewestUse saved version'
+
+// What a browser does with a form it restores before the page has finished loading. Its version is no longer in the page.
+test('older text that the browser puts back is shown with the stored feedback before any save', async (t) => {
+  const on = page(t, { stored: { outcome: 'completed', note: 'Newest' } })
+  on.note.value = 'Older'
+  on.forget()
+  act(() => heard.load({}))
+  const expected = [different, copy, 'Older', '']
+  const now = () => [...on.messages(), ...on.notice(), on.note.value, on.version]
+  assert.deepEqual([now(), on.saved, on.server.asked], [expected, [], 0])
+
+  // Typing the stored text leaves nothing to compare, and still allows no replacement.
+  on.type(on.note, 'Newest')
+  assert.deepEqual(now(), ['Newest', ''])
+  on.type(on.note, 'Older')
+  assert.deepEqual(now(), expected)
+
+  await on.submit(on.feedback)
+  assert.deepEqual([on.messages(), on.notice(), on.saved], [[newerFeedback], [copy], []])
+  // The browser must not restore the answer to that question without the question.
+  assert.equal(on.version, '')
+  await on.submit(on.feedback)
+  await on.answer()
+  assert.deepEqual([on.messages(), on.notice(), on.server.stored?.note], [['Feedback saved.'], [], 'Older'])
+})
+
+// Safari doesn't remember a list with nothing chosen. On the next visit it would take the page's version for the older text.
+test('the form always has the empty version chosen, for a browser to restore', async (t) => {
+  const on = page(t, { stored: { outcome: 'completed', note: 'Newest' } })
+  assert.deepEqual(on.versions, ['', 'v0'])
+  on.type(on.note, 'Edited')
+  await on.submit(on.feedback)
+  await on.answer()
+  assert.deepEqual(on.versions, ['', on.server.stored?.version])
+})
+
+test('the stored feedback can be used instead of older text before any save', async (t) => {
+  const on = page(t, { stored: { outcome: 'completed', note: 'Newest' } })
+  on.note.value = 'Older'
+  on.forget()
+  act(() => heard.load({}))
+  Object.assign(on.links()[0], { closest: () => on.feedback })
+  Object.assign(on.feedback, { querySelector: () => on.note })
+  act(() => { on.links()[0].dispatch('click', { button: 0 }) })
+  assert.deepEqual([on.note.value, on.version, on.messages(), on.notice(), on.saved], ['Newest', 'v0', [], [], []])
+})
+
+for (const [name, stored, change] of [
+  ['unsaved changes that started from the stored version', { outcome: 'completed', note: 'Newest' }, { note: 'Unsent' }],
+  ['the stored text', { outcome: 'completed', note: 'Newest' }, { version: '' }],
+  ['a first visit', { outcome: 'completed', note: 'Newest' }, {}],
+  ['nothing stored', { outcome: '', note: '' }, { note: 'Unsent', version: '' }],
+] as const) {
+  test(`a page that loads says nothing about ${name}`, async (t) => {
+    const on = page(t, { stored })
+    if ('note' in change) on.note.value = change.note
+    if ('version' in change) on.forget()
+    act(() => heard.load({}))
+    assert.deepEqual([on.messages(), on.notice(), on.note.value], [[], [], 'note' in change ? change.note : stored.note])
+  })
+}
+
+for (const typed of [false, true]) {
+  test(`going back in the app to a page from before newer feedback ${typed ? 'keeps changes made meanwhile and shows it' : 'shows it in the form'}`, async (t) => {
+    const on = page(t, { stored: old })
+    on.leave()
+    on.server.stored = { outcome: 'completed', note: 'Newest', version: 'other' }
+    if (!typed) {
+      await on.back()
+      assert.deepEqual([on.note.value, on.version, on.messages(), on.notice()], ['Newest', 'other', [], []])
+      return
+    }
+    on.server.meanwhile = () => { on.note.value = 'Unsent' }
+    await on.back()
+    assert.deepEqual([on.note.value, on.version, on.messages(), on.notice()], ['Unsent', 'v0', [different], [copy]])
+  })
+}
+
+test('a page that comes back and can’t ask for newer feedback says so', async (t) => {
+  const on = page(t, { stored: old })
+  on.leave()
+  on.server.reads = false
+  await on.back()
+  assert.deepEqual([on.note.value, on.messages(), on.notice()], ['Old', [unchecked], []])
+  on.leave()
+  on.server.reads = true
+  await on.back()
+  assert.deepEqual([on.note.value, on.messages()], ['Old', []])
+})
+
+test('stored feedback that is read while a save is sent changes nothing', async (t) => {
+  const on = page(t, { stored: old })
+  on.leave()
+  let arrive = () => {}
+  const late = new Promise<Response>((resolve) => { arrive = () => resolve(Response.json({ member: actor.id, ...old, version: 'v0' })) })
+  t.mock.method(globalThis, 'fetch', (url: unknown) => String(url).endsWith('/feedback') ? late : Promise.resolve(Response.json(actor)))
+  await on.back()
+  on.type(on.note, 'Edited')
+  await on.submit(on.feedback)
+  await on.answer()
+  await on.settle(arrive)
+  assert.deepEqual([on.note.value, on.messages(), on.server.stored?.note], ['Edited', ['Feedback saved.'], 'Edited'])
+})
+
 const loseSave = async (t: TestContext) => {
   const on = page(t, { stored: old })
   on.type(on.note, 'Sent')
@@ -597,6 +716,7 @@ const loseSave = async (t: TestContext) => {
 
 test('going back after a lost answer shows what was sent, not the older feedback, every time', async (t) => {
   const on = await loseSave(t)
+  on.server.reads = false
   for (let visit = 0; visit < 2; visit++) {
     on.leave()
     await on.back()
@@ -613,6 +733,23 @@ test('going back after a lost answer shows what was sent, not the older feedback
   // The same text again is no conflict, and nothing is written twice.
   await on.submit(on.feedback)
   assert.deepEqual([on.messages(), on.saved.length], [['Feedback saved.'], 1])
+})
+
+test('going back after a lost answer asks the server, which settles it or has something newer', async (t) => {
+  const on = await loseSave(t)
+  on.leave()
+  await on.back()
+  assert.deepEqual([on.note.value, on.messages(), on.notice()], ['Sent', [], []])
+
+  on.type(on.note, 'Sent again')
+  await on.submit(on.feedback)
+  await on.lose()
+  on.server.stored = { outcome: 'completed', note: 'Newest', version: 'other' }
+  on.leave()
+  await on.back()
+  assert.deepEqual([on.note.value, on.messages(), on.notice()], ['Sent again', [lost], [copy]])
+  await on.submit(on.feedback)
+  assert.deepEqual([on.messages(), on.server.stored.note], [[newerFeedback], 'Newest'])
 })
 
 test('a current page settles a lost answer', async (t) => {
@@ -632,7 +769,10 @@ for (const [name, refreshed] of [['', false], [', also when the page shows it', 
     on.type(on.note, 'Edited')
     // Nothing tells the form whether this is its own save.
     on.server.stored = { ...on.server.stored!, version: 'other' }
-    if (refreshed) on.show({ ...old, note: 'Sent' })
+    if (refreshed) {
+      on.show({ ...old, note: 'Sent' })
+      assert.deepEqual([on.messages(), on.notice()], [[lost], ['Your saved feedback · CompletedSentUse saved version']])
+    }
     await on.submit(on.feedback)
     assert.deepEqual([on.note.value, on.messages(), on.server.stored.note], ['Edited', [newerFeedback], 'Sent'])
     assert.deepEqual(on.notice(), ['Your saved feedback · CompletedSentUse saved version'])
@@ -691,6 +831,7 @@ test('what was sent without an answer is forgotten when the sign-in ends or anot
   ] as const) {
     for (const late of [false, true]) {
       const on = page(t, { stored: old })
+      on.server.reads = false
       const { fetch } = globalThis
       t.mock.method(globalThis, 'fetch', async (...request: Parameters<typeof fetch>) => {
         if (request[0] !== '/auth/member') return fetch(...request)
@@ -704,7 +845,7 @@ test('what was sent without an answer is forgotten when the sign-in ends or anot
       await end()
       if (late) await on.lose()
       await on.back()
-      assert.deepEqual([on.note.value, on.messages()], forgotten ? ['Old', []] : ['Sent', [lost]], `${name}, ${late ? 'before' : 'after'} the answer`)
+      assert.deepEqual([on.note.value, on.messages()], forgotten ? ['Old', [unchecked]] : ['Sent', [lost]], `${name}, ${late ? 'before' : 'after'} the answer`)
       on.leave()
     }
   }
@@ -716,7 +857,10 @@ for (const choice of ['replaces it', 'uses it'] as const) {
     on.server.stored = { outcome: 'no_show', note: 'Other tab', version: 'other' }
     on.type(on.note, 'Unsent')
     // The page can learn about the other version first. The edits still started from the old one.
-    if (choice === 'uses it') on.show({ outcome: 'no_show', note: 'Other tab' })
+    if (choice === 'uses it') {
+      on.show({ outcome: 'no_show', note: 'Other tab' })
+      assert.deepEqual([on.note.value, on.messages()], ['Unsent', [different]])
+    }
     await on.submit(on.feedback)
     assert.deepEqual([on.note.value, on.outcome.value, on.messages(), on.saved], ['Unsent', 'completed', [newerFeedback], []])
     assert.deepEqual(on.notice(), ['Your saved feedback · Partner didn’t showOther tabUse saved version'])
@@ -737,6 +881,13 @@ for (const choice of ['replaces it', 'uses it'] as const) {
     }
   })
 }
+
+test('without scripts, the page has the stored feedback next to a form the browser may have put older text into', () => {
+  const html = (outcome: string, note: string) => renderToStaticMarkup(createElement(FeedbackForm, { member: actor.id, id: booking, outcome, note, version: 'v1' }))
+    .match(/<noscript>(.*)<\/noscript>/)?.[1].replace(/<[^>]+>/g, '|')
+  assert.equal(html('no_show', 'Newest'), '||Your saved feedback when this page loaded · Partner didn’t show||Newest||Use saved version||')
+  assert.equal(html('', ''), undefined)
+})
 
 test('without scripts, feedback over a newer version comes back with both, and sending it again replaces it', async (t) => {
   const stored = { outcome: 'completed', note: 'Newer', version: 'v9' }

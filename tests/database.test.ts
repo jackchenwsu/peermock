@@ -5,6 +5,7 @@ import { Client } from 'pg'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { moderate } from '../app/actions'
 import { GET as downloadCalendar } from '../app/mock/[id]/calendar/route'
+import { GET as readFeedback } from '../app/mock/[id]/feedback/route'
 import MockPage from '../app/mock/[id]/page'
 import { db } from '../lib/db'
 import * as store from '../lib/store'
@@ -467,6 +468,9 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
         return '404'
       })
       assert.equal(calendar, page === 'details' ? 200 : 404)
+      const feedback = await readFeedback(new Request('http://127.0.0.1/'), { params })
+      assert.deepEqual([feedback.status, feedback.ok && await feedback.json()],
+        page === 'details' ? [200, { member: viewer, outcome: '', note: '', version: '0' }] : [404, false])
       return page
     }
     const expectSeen = async (id: string, expected: [string, string][]) => {
