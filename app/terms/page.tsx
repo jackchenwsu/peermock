@@ -58,6 +58,7 @@ export default function Terms() {
       <li>If something goes wrong, open the session page and choose “Report an issue”. You can do this before or after the session, but not once the booking is canceled.</li>
       <li>Admins read the report. They can mark it as resolved or suspend the account of the person it is about.</li>
       <li>When an account is suspended, its upcoming sessions and bookings are canceled, and PeerMock tries to email both partners about each canceled booking. The suspended member can’t publish, book or open session pages.</li>
+      <li>An admin can restore access to a suspended account. Sessions and bookings that were canceled stay canceled, and PeerMock doesn’t email the member.</li>
       <li>PeerMock gives suspended members no way to contact an admin. If your account is suspended and you have a question, you can only send it through GitHub, as described under Contact.</li>
     </ul>
 
