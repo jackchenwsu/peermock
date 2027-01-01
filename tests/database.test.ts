@@ -469,8 +469,8 @@ test('membership, schedule transactions, and booking privacy on PostgreSQL', { s
       })
       assert.equal(calendar, page === 'details' ? 200 : 404)
       const feedback = await readFeedback(new Request('http://127.0.0.1/'), { params })
-      assert.deepEqual([feedback.status, feedback.ok && await feedback.json()],
-        page === 'details' ? [200, { member: viewer, outcome: '', note: '', version: '0' }] : [404, false])
+      assert.deepEqual([feedback.status, feedback.headers.get('Cache-Control'), feedback.ok && await feedback.json()],
+        page === 'details' ? [200, 'private, no-store', { member: viewer, outcome: '', note: '', version: '0' }] : [404, 'private, no-store', false])
       return page
     }
     const expectSeen = async (id: string, expected: [string, string][]) => {

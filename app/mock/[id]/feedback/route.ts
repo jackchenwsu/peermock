@@ -6,8 +6,7 @@ import { bookingDetail } from '@/lib/store'
 export async function GET(_request: Request, { params }: { params: Promise<{id: string}> }) {
   const [actor, { id }] = await Promise.all([user(), params])
   const booking = actor && isId(id) && await bookingDetail(actor.id, id)
-  if (!booking) return new Response(null, { status: 404 })
-  return Response.json({ member: actor.id, outcome: booking.outcome ?? '', note: booking.note ?? '', version: booking.version ?? '0' }, {
-    headers: { 'Cache-Control': 'private, no-store' },
-  })
+  const headers = { 'Cache-Control': 'private, no-store' }
+  if (!booking) return new Response(null, { status: 404, headers })
+  return Response.json({ member: actor.id, outcome: booking.outcome ?? '', note: booking.note ?? '', version: booking.version ?? '0' }, { headers })
 }
